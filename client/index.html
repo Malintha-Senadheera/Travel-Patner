@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en" class="dark scroll-smooth">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
   <title>LankaVoyage AI — Trip Co-Pilot</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -11,64 +11,67 @@
     .leaflet-popup-content-wrapper, .leaflet-popup-tip {
       background: #0f172a; color: #f8fafc; border: 1px solid #1e293b;
     }
+    /* Hide scrollbar for mobile quick-nav pills */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   </style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased overflow-x-hidden pb-24 lg:pb-8">
 
   <!-- Top Navbar -->
-  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-20">
-    <div class="max-w-7xl mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-4">
-      <div class="flex items-center gap-2.5">
-        <span class="w-3 h-3 rounded-full bg-teal-400 animate-pulse"></span>
-        <h1 class="text-lg font-bold tracking-tight text-white">LankaVoyage <span class="text-indigo-400">AI</span></h1>
+  <header class="border-b border-slate-800 bg-slate-900/90 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 shrink-0">
+        <span class="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-teal-400 animate-pulse"></span>
+        <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">LankaVoyage <span class="text-indigo-400">AI</span></h1>
       </div>
-      <div class="flex items-center gap-3 text-xs">
-        <span class="px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300" id="headerTripTitle">Untitled Trip</span>
-        <span class="px-3 py-1 rounded-full bg-indigo-950/80 border border-indigo-500/30 text-indigo-300">Gemini 3.5 Flash-Lite</span>
+      <div class="flex items-center gap-2 text-[11px] sm:text-xs min-w-0">
+        <span class="px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300 truncate max-w-[140px] sm:max-w-[220px]" id="headerTripTitle">Untitled Trip</span>
+        <span class="hidden sm:inline-block px-2.5 py-1 rounded-full bg-indigo-950/80 border border-indigo-500/30 text-indigo-300 shrink-0">Gemini AI</span>
       </div>
     </div>
   </header>
 
   <!-- Main Workspace -->
-  <main class="max-w-7xl mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+  <main class="max-w-7xl mx-auto px-3.5 sm:px-4 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
 
-    <!-- Left 7 Columns -->
-    <div class="lg:col-span-7 space-y-6">
+    <!-- Left 7 Columns (Desktop) / Full Width Stack (Mobile & Tablet) -->
+    <div class="lg:col-span-7 space-y-5 sm:space-y-6">
 
       <!-- Step 1: Trip & Transport Setup -->
-      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-        <div class="flex items-center justify-between mb-4">
-          <h2 class="text-base font-semibold text-white">1. Trip & Transport Setup</h2>
-          <span id="durationBadge" class="text-xs px-2.5 py-1 rounded-full bg-teal-950/90 border border-teal-500/30 text-teal-300 font-medium">
+      <section id="setupSection" class="scroll-mt-20 bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 class="text-sm sm:text-base font-semibold text-white">1. Trip & Transport Setup</h2>
+          <span id="durationBadge" class="text-[11px] sm:text-xs px-2.5 py-1 rounded-full bg-teal-950/90 border border-teal-500/30 text-teal-300 font-medium">
             3 Days / 2 Nights
           </span>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
           <div>
             <label class="block text-xs text-slate-400 mb-1">Trip Name</label>
             <input id="tripName" type="text" placeholder="e.g. Hambantota Ride"
-              class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-teal-500" />
+              class="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-teal-500" />
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Main Destination</label>
             <input id="destination" type="text" placeholder="e.g. Hambantota & Kataragama"
-              class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-teal-500" />
+              class="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-teal-500" />
           </div>
 
           <!-- Start Date + Departure Time -->
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-lg p-3 space-y-2.5">
             <span class="block text-[11px] font-semibold text-teal-400 uppercase tracking-wider">Departure Schedule</span>
-            <div class="grid grid-cols-2 gap-2.5">
+            <div class="grid grid-cols-2 gap-2">
               <div>
                 <label class="block text-[11px] text-slate-400 mb-1">Start Date</label>
                 <input id="startDate" type="date"
-                  class="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white [color-scheme:dark] focus:outline-none focus:border-teal-500" />
+                  class="w-full min-h-[40px] bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-sm sm:text-xs text-white [color-scheme:dark] focus:outline-none focus:border-teal-500" />
               </div>
               <div>
                 <label class="block text-[11px] text-slate-400 mb-1">Departure Time</label>
                 <input id="departureTime" type="time" value="06:00"
-                  class="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white [color-scheme:dark] focus:outline-none focus:border-teal-500" />
+                  class="w-full min-h-[40px] bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-sm sm:text-xs text-white [color-scheme:dark] focus:outline-none focus:border-teal-500" />
               </div>
             </div>
           </div>
@@ -76,31 +79,31 @@
           <!-- End Date + Target Return Time -->
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-lg p-3 space-y-2.5">
             <span class="block text-[11px] font-semibold text-indigo-400 uppercase tracking-wider">Return Schedule</span>
-            <div class="grid grid-cols-2 gap-2.5">
+            <div class="grid grid-cols-2 gap-2">
               <div>
                 <label class="block text-[11px] text-slate-400 mb-1">End Date</label>
                 <input id="endDate" type="date"
-                  class="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white [color-scheme:dark] focus:outline-none focus:border-teal-500" />
+                  class="w-full min-h-[40px] bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-sm sm:text-xs text-white [color-scheme:dark] focus:outline-none focus:border-teal-500" />
               </div>
               <div>
                 <label class="block text-[11px] text-slate-400 mb-1">Return By Time</label>
                 <input id="returnTime" type="time" value="20:00"
-                  class="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white [color-scheme:dark] focus:outline-none focus:border-teal-500" />
+                  class="w-full min-h-[40px] bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-sm sm:text-xs text-white [color-scheme:dark] focus:outline-none focus:border-teal-500" />
               </div>
             </div>
           </div>
         </div>
 
-        <div class="mt-4 pt-4 border-t border-slate-800/80 grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="mt-4 pt-4 border-t border-slate-800/80 grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-4">
           <div>
             <label class="block text-xs text-slate-400 mb-1">Travelers Count</label>
             <input id="travelers" type="number" min="1" value="2"
-              class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-teal-500" />
+              class="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-teal-500" />
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Transport Mode</label>
             <select id="transportMode"
-              class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-teal-500">
+              class="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-teal-500">
               <option value="Motorbike">Motorbike</option>
               <option value="Car / Van">Car / Van</option>
               <option value="Public Transport">Public Transport (Bus / Train)</option>
@@ -109,20 +112,20 @@
           <div id="vehicleModelBox">
             <label class="block text-xs text-slate-400 mb-1">Vehicle Model (Fuel & Tank)</label>
             <input id="vehicleModel" type="text" placeholder="e.g. Bajaj Platina 125"
-              class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500" />
+              class="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500" />
           </div>
         </div>
       </section>
 
       <!-- Step 2: Interactive Map, Bucket List & AI Discovery -->
-      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <section id="mapSection" class="scroll-mt-20 bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2.5 mb-3">
           <div>
-            <h2 class="text-base font-semibold text-white">2. Route & Places Bucket List</h2>
+            <h2 class="text-sm sm:text-base font-semibold text-white">2. Route & Places Bucket List</h2>
             <p class="text-xs text-slate-400">Add your starting town first (e.g. Ratnapura), then your stops.</p>
           </div>
-          <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800">
-            <input id="roundTripCheck" type="checkbox" checked class="accent-teal-500 w-3.5 h-3.5" />
+          <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer bg-slate-950 px-3 py-2 rounded-lg border border-slate-800 w-full sm:w-auto justify-center sm:justify-start">
+            <input id="roundTripCheck" type="checkbox" checked class="accent-teal-500 w-4 h-4" />
             <span>Round Trip (Return Home)</span>
           </label>
         </div>
@@ -130,21 +133,21 @@
         <!-- Search Input -->
         <div class="relative mb-4">
           <div class="flex gap-2">
-            <input id="placeSearchInput" type="text" placeholder="Search Sri Lanka places (e.g. Ratnapura, Ussangoda, Yala)..."
-              class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-teal-500" />
+            <input id="placeSearchInput" type="text" placeholder="Search Sri Lanka places (e.g. Ratnapura, Yala)..."
+              class="flex-1 min-w-0 min-h-[42px] bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-teal-500" />
             <button id="searchPlaceBtn" type="button"
-              class="bg-teal-600 hover:bg-teal-500 text-white text-sm font-medium px-4 py-2 rounded-lg transition">
+              class="min-h-[42px] bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition shrink-0">
               Search
             </button>
           </div>
-          <div id="searchResults" class="hidden absolute left-0 right-0 mt-1 bg-slate-950 border border-slate-700 rounded-lg shadow-xl z-30 max-h-52 overflow-y-auto divide-y divide-slate-800"></div>
+          <div id="searchResults" class="hidden absolute left-0 right-0 mt-1 bg-slate-950 border border-slate-700 rounded-lg shadow-xl z-30 max-h-56 overflow-y-auto divide-y divide-slate-800"></div>
         </div>
 
         <!-- Map Container -->
         <div class="relative rounded-xl overflow-hidden border border-slate-800 mb-4">
-          <div id="tripMap" class="w-full h-72 z-10"></div>
-          <div class="bg-slate-950/90 border-t border-slate-800 px-3.5 py-2 flex items-center justify-between text-xs">
-            <span class="text-slate-400">Click map to drop a custom pin.</span>
+          <div id="tripMap" class="w-full h-60 sm:h-72 lg:h-80 z-10"></div>
+          <div class="bg-slate-950/90 border-t border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-1 text-[11px] sm:text-xs">
+            <span class="text-slate-400">Tap map to drop a custom pin.</span>
             <span id="routeStatus" class="text-teal-400 font-medium">0 km</span>
           </div>
         </div>
@@ -155,124 +158,124 @@
 
         <!-- AI Co-Pilot Discovery Box -->
         <div class="pt-4 border-t border-slate-800">
-          <div class="flex items-center justify-between mb-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <span class="text-xs font-semibold text-indigo-400 uppercase tracking-wider">✨ AI Co-Pilot Suggestions</span>
             <button id="discoverAiBtn" type="button"
-              class="text-xs bg-indigo-950 hover:bg-indigo-900 text-indigo-300 border border-indigo-500/40 px-3 py-1.5 rounded-lg transition">
+              class="w-full sm:w-auto min-h-[38px] text-xs bg-indigo-950 hover:bg-indigo-900 active:bg-indigo-800 text-indigo-300 border border-indigo-500/40 px-3.5 py-2 rounded-lg transition font-medium">
               Find Nearby Gems & Stays
             </button>
           </div>
-          <div id="aiGemsContainer" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5"></div>
+          <div id="aiGemsContainer" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5"></div>
         </div>
       </section>
 
       <!-- Step 3: Hybrid Accommodation -->
-      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <h2 class="text-base font-semibold text-white">3. Accommodation</h2>
-          <div class="flex bg-slate-950 p-1 rounded-lg border border-slate-800 text-xs">
-            <button type="button" id="paidStayTab" class="px-3 py-1 rounded-md bg-teal-600 text-white font-medium">Paid Villa / Hotel</button>
-            <button type="button" id="freeStayTab" class="px-3 py-1 rounded-md text-slate-400 hover:text-white">Friend's Place (Free)</button>
+      <section id="staySection" class="scroll-mt-20 bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4">
+          <h2 class="text-sm sm:text-base font-semibold text-white">3. Accommodation</h2>
+          <div class="flex bg-slate-950 p-1 rounded-lg border border-slate-800 text-xs w-full sm:w-auto">
+            <button type="button" id="paidStayTab" class="flex-1 sm:flex-initial px-3 py-1.5 rounded-md bg-teal-600 text-white font-medium transition">Paid Villa / Hotel</button>
+            <button type="button" id="freeStayTab" class="flex-1 sm:flex-initial px-3 py-1.5 rounded-md text-slate-400 hover:text-white transition">Friend's Place (Free)</button>
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-4">
           <div>
             <label class="block text-xs text-slate-400 mb-1">Stay Name / Host</label>
             <input id="stayName" type="text" placeholder="e.g. North Villa"
-              class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-teal-500" />
+              class="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-teal-500" />
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Agreed Total Price (LKR)</label>
             <input id="stayPrice" type="number" min="0" value="0"
-              class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-teal-500" />
+              class="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-teal-500" />
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Contact Number</label>
-            <input id="stayContact" type="text" placeholder="e.g. 077 123 4567"
-              class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-teal-500" />
+            <input id="stayContact" type="tel" placeholder="e.g. 077 123 4567"
+              class="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-teal-500" />
           </div>
         </div>
 
         <!-- AI Stay Suggestions List -->
-        <div id="aiStaysContainer" class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-2.5"></div>
+        <div id="aiStaysContainer" class="mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5"></div>
       </section>
 
       <!-- Step 4: Smart Day-by-Day Timeline & Google Maps Links -->
-      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <section id="timelineSection" class="scroll-mt-20 bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
           <div>
-            <h2 class="text-base font-semibold text-white">4. Smart Trip Timeline & Google Maps</h2>
+            <h2 class="text-sm sm:text-base font-semibold text-white">4. Smart Trip Timeline & Google Maps</h2>
             <p class="text-xs text-slate-400">Anchored to your Departure & Return times with direct Google Maps pins & directions.</p>
           </div>
           <button id="generateTimelineBtn" type="button"
-            class="bg-teal-600 hover:bg-teal-500 text-white text-xs font-medium px-4 py-2 rounded-lg transition shadow-lg shadow-teal-950/40">
+            class="w-full sm:w-auto min-h-[42px] bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white text-xs sm:text-sm font-medium px-4 py-2 rounded-lg transition shadow-lg shadow-teal-950/40 shrink-0">
             🗓️ Generate Timeline
           </button>
         </div>
 
         <!-- Full Route in Google Maps Banner -->
-        <div id="fullRouteBanner" class="hidden mb-5 bg-slate-950 border border-teal-500/30 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div id="fullRouteBanner" class="hidden mb-5 bg-slate-950 border border-teal-500/30 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="text-xs">
             <span class="font-semibold text-teal-400">Ready for Navigation:</span>
             <span class="text-slate-300 ml-1">Open your entire multi-stop route directly on Google Maps.</span>
           </div>
           <a id="openFullGoogleMapsLink" href="#" target="_blank" rel="noopener noreferrer"
-            class="inline-flex items-center gap-1.5 bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold px-3.5 py-2 rounded-lg transition">
+            class="w-full sm:w-auto justify-center inline-flex items-center gap-1.5 bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold px-3.5 py-2.5 sm:py-2 rounded-lg transition shrink-0">
             🗺️ Open Full Route in Google Maps ↗
           </a>
         </div>
 
         <!-- Dynamic Timeline Container -->
         <div id="timelineContainer" class="space-y-6">
-          <p class="text-xs text-slate-500 italic">Add your bucket list places above and click "Generate Timeline" to build your itinerary.</p>
+          <p class="text-xs text-slate-500 italic">Add your bucket list places above and tap "Generate Timeline" to build your itinerary.</p>
         </div>
       </section>
 
     </div>
 
-    <!-- Right 5 Columns: Live Summary & Deterministic Smart Budget -->
-    <aside class="lg:col-span-5 space-y-6">
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 sticky top-20">
+    <!-- Right 5 Columns (Desktop Sticky) / Full Width Card (Mobile) -->
+    <aside id="budgetSection" class="scroll-mt-20 lg:col-span-5 space-y-6">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 lg:sticky lg:top-20">
         <div class="flex items-center justify-between mb-4">
-          <h3 class="text-base font-semibold text-white">Live Trip Summary</h3>
-          <span class="text-xs px-2.5 py-0.5 rounded bg-teal-950 text-teal-300 border border-teal-500/30">Exact Engine</span>
+          <h3 class="text-sm sm:text-base font-semibold text-white">Live Trip Summary</h3>
+          <span class="text-[11px] sm:text-xs px-2.5 py-0.5 rounded bg-teal-950 text-teal-300 border border-teal-500/30">Exact Engine</span>
         </div>
 
-        <div class="space-y-2.5 text-sm border-b border-slate-800 pb-4">
-          <div class="flex justify-between">
-            <span class="text-slate-400">Destination:</span>
-            <span id="sumDest" class="font-medium text-white">-</span>
+        <div class="space-y-2.5 text-xs sm:text-sm border-b border-slate-800 pb-4">
+          <div class="flex justify-between gap-2">
+            <span class="text-slate-400 shrink-0">Destination:</span>
+            <span id="sumDest" class="font-medium text-white text-right truncate">-</span>
           </div>
-          <div class="flex justify-between">
-            <span class="text-slate-400">Duration & Team:</span>
-            <span id="sumMeta" class="font-medium text-white">3D / 2N • 2 Pax</span>
+          <div class="flex justify-between gap-2">
+            <span class="text-slate-400 shrink-0">Duration & Team:</span>
+            <span id="sumMeta" class="font-medium text-white text-right">3D / 2N • 2 Pax</span>
           </div>
-          <div class="flex justify-between">
-            <span class="text-slate-400">Time Window:</span>
-            <span id="sumTimeWindow" class="font-medium text-slate-200 text-xs">Dep 6:00 AM → Ret 8:00 PM</span>
+          <div class="flex justify-between gap-2">
+            <span class="text-slate-400 shrink-0">Time Window:</span>
+            <span id="sumTimeWindow" class="font-medium text-slate-200 text-[11px] sm:text-xs text-right">Dep 6:00 AM → Ret 8:00 PM</span>
           </div>
-          <div class="flex justify-between">
-            <span class="text-slate-400">Transport:</span>
-            <span id="sumTransport" class="font-medium text-teal-400">Motorbike</span>
+          <div class="flex justify-between gap-2">
+            <span class="text-slate-400 shrink-0">Transport:</span>
+            <span id="sumTransport" class="font-medium text-teal-400 text-right truncate">Motorbike</span>
           </div>
-          <div class="flex justify-between">
-            <span class="text-slate-400">Route Stops:</span>
-            <span id="sumPlacesCount" class="font-medium text-white">0 Stops</span>
+          <div class="flex justify-between gap-2">
+            <span class="text-slate-400 shrink-0">Route Stops:</span>
+            <span id="sumPlacesCount" class="font-medium text-white text-right">0 Stops</span>
           </div>
-          <div class="flex justify-between items-center bg-slate-950 px-3 py-2 rounded-lg border border-slate-800">
+          <div class="flex justify-between items-center bg-slate-950 px-3 py-2.5 rounded-lg border border-slate-800">
             <span class="text-slate-400">Total Road Distance:</span>
-            <span id="sumDistance" class="font-bold text-indigo-400 text-base">0 km</span>
+            <span id="sumDistance" class="font-bold text-indigo-400 text-sm sm:text-base">0 km</span>
           </div>
-          <div class="flex justify-between">
-            <span class="text-slate-400">Confirmed Stay Cost:</span>
-            <span id="sumStayCost" class="font-medium text-emerald-400">LKR 0</span>
+          <div class="flex justify-between gap-2">
+            <span class="text-slate-400 shrink-0">Confirmed Stay Cost:</span>
+            <span id="sumStayCost" class="font-medium text-emerald-400 text-right">LKR 0</span>
           </div>
         </div>
 
-        <div class="mt-5 grid grid-cols-1 gap-2.5">
+        <div class="mt-4 sm:mt-5 grid grid-cols-1 gap-2.5">
           <button id="calculateBudgetBtn"
-            class="w-full bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium py-2.5 px-4 rounded-lg transition shadow-lg shadow-indigo-950/50">
+            class="w-full min-h-[44px] bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white text-sm font-medium py-2.5 px-4 rounded-lg transition shadow-lg shadow-indigo-950/50">
             ✨ Calculate Exact Smart Budget
           </button>
         </div>
@@ -281,13 +284,13 @@
         <div id="aiBudgetResult" class="hidden mt-5 space-y-4">
 
           <!-- Hero Target Banner -->
-          <div class="bg-gradient-to-br from-indigo-950/80 to-slate-950 border border-indigo-500/30 rounded-xl p-4">
-            <div class="flex items-baseline justify-between">
+          <div class="bg-gradient-to-br from-indigo-950/80 to-slate-950 border border-indigo-500/30 rounded-xl p-3.5 sm:p-4">
+            <div class="flex flex-wrap items-baseline justify-between gap-1">
               <span class="text-xs text-indigo-300 font-medium">Recommended Pre-Trip Target</span>
-              <span id="resPerPerson" class="text-xs text-slate-400">LKR 0 / person</span>
+              <span id="resPerPerson" class="text-[11px] sm:text-xs text-slate-400">LKR 0 / person</span>
             </div>
-            <div id="resTarget" class="text-2xl font-bold text-white mt-1">LKR 0</div>
-            <div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
+            <div id="resTarget" class="text-xl sm:text-2xl font-bold text-white mt-1">LKR 0</div>
+            <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px] sm:text-xs">
               <span class="px-2.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">
                 Base Subtotal: <strong id="resSubtotal" class="text-white">LKR 0</strong>
               </span>
@@ -298,67 +301,67 @@
           </div>
 
           <!-- Bike / Vehicle Fuel & Tank Telemetry Card -->
-          <div id="vehicleTelemetryCard" class="bg-slate-950 border border-teal-500/30 rounded-xl p-4 space-y-2.5 text-xs">
-            <div class="flex items-center justify-between">
-              <span class="font-semibold text-teal-400 uppercase tracking-wider">⛽ Fuel & Tank Capacity Analysis</span>
+          <div id="vehicleTelemetryCard" class="bg-slate-950 border border-teal-500/30 rounded-xl p-3.5 sm:p-4 space-y-2.5 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+              <span class="font-semibold text-teal-400 uppercase tracking-wider text-[11px]">⛽ Fuel & Tank Analysis</span>
               <span id="resRefuelBadge" class="px-2 py-0.5 rounded text-[11px] font-medium bg-teal-950 text-teal-300">1 Tank Sufficient</span>
             </div>
-            <p id="resFuelSpecs" class="text-slate-300"></p>
-            <div id="tankStatsGrid" class="grid grid-cols-3 gap-2 pt-1">
+            <p id="resFuelSpecs" class="text-slate-300 leading-relaxed"></p>
+            <div id="tankStatsGrid" class="grid grid-cols-3 gap-1.5 sm:gap-2 pt-1">
               <div class="bg-slate-900 border border-slate-800 rounded-lg p-2 text-center">
                 <div class="text-[10px] text-slate-400">Fuel Needed</div>
-                <div id="resLitersNeeded" class="font-bold text-white text-sm mt-0.5">0 L</div>
+                <div id="resLitersNeeded" class="font-bold text-white text-xs sm:text-sm mt-0.5">0 L</div>
               </div>
               <div class="bg-slate-900 border border-slate-800 rounded-lg p-2 text-center">
                 <div class="text-[10px] text-slate-400">Full Tanks</div>
-                <div id="resTanksNeeded" class="font-bold text-indigo-400 text-sm mt-0.5">0.0</div>
+                <div id="resTanksNeeded" class="font-bold text-indigo-400 text-xs sm:text-sm mt-0.5">0.0</div>
               </div>
               <div class="bg-slate-900 border border-slate-800 rounded-lg p-2 text-center">
                 <div class="text-[10px] text-slate-400">1-Tank Range</div>
-                <div id="resMaxRange" class="font-bold text-teal-400 text-sm mt-0.5">0 km</div>
+                <div id="resMaxRange" class="font-bold text-teal-400 text-xs sm:text-sm mt-0.5">0 km</div>
               </div>
             </div>
           </div>
 
           <!-- 6-Category Structured Breakdown -->
-          <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2.5 text-xs">
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 sm:p-4 space-y-2.5 text-xs">
             <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider pb-1 border-b border-slate-800">
               Category Breakdown
             </div>
-            <div class="flex justify-between">
+            <div class="flex justify-between gap-2">
               <span class="text-slate-300">1. Transport & Fuel:</span>
-              <span id="resTransport" class="font-semibold text-white">LKR 0</span>
+              <span id="resTransport" class="font-semibold text-white shrink-0">LKR 0</span>
             </div>
-            <div class="flex justify-between">
+            <div class="flex justify-between gap-2">
               <span class="text-slate-300">2. Accommodation (Confirmed):</span>
-              <span id="resStay" class="font-semibold text-white">LKR 0</span>
+              <span id="resStay" class="font-semibold text-white shrink-0">LKR 0</span>
             </div>
-            <div class="flex justify-between">
+            <div class="flex justify-between gap-2">
               <span class="text-slate-300">3. Main Meals (B/L/D):</span>
-              <span id="resMainMeals" class="font-semibold text-white">LKR 0</span>
+              <span id="resMainMeals" class="font-semibold text-white shrink-0">LKR 0</span>
             </div>
-            <div class="flex justify-between">
+            <div class="flex justify-between gap-2">
               <span class="text-slate-300">4. Snacks, Drinks & Supermarket:</span>
-              <span id="resSnacks" class="font-semibold text-white">LKR 0</span>
+              <span id="resSnacks" class="font-semibold text-white shrink-0">LKR 0</span>
             </div>
-            <div class="flex justify-between">
+            <div class="flex justify-between gap-2">
               <span class="text-slate-300">5. Entry Tickets & Activities:</span>
-              <span id="resTickets" class="font-semibold text-white">LKR 0</span>
+              <span id="resTickets" class="font-semibold text-white shrink-0">LKR 0</span>
             </div>
-            <div class="flex justify-between">
+            <div class="flex justify-between gap-2">
               <span class="text-slate-300">6. Pharmacy, Care & Misc:</span>
-              <span id="resMisc" class="font-semibold text-white">LKR 0</span>
+              <span id="resMisc" class="font-semibold text-white shrink-0">LKR 0</span>
             </div>
-            <div class="flex justify-between pt-2 border-t border-slate-800">
+            <div class="flex justify-between gap-2 pt-2 border-t border-slate-800">
               <span class="text-amber-400">Emergency & Contingency (10%):</span>
-              <span id="resBuffer" class="font-semibold text-amber-400">LKR 0</span>
+              <span id="resBuffer" class="font-semibold text-amber-400 shrink-0">LKR 0</span>
             </div>
           </div>
 
           <!-- AI Route Tips -->
-          <div class="bg-slate-950 border border-slate-800 rounded-xl p-4">
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 sm:p-4">
             <h4 class="text-xs font-semibold text-slate-300 mb-2">Co-Pilot Route & Fuel Tips</h4>
-            <ul id="resTips" class="list-disc list-inside space-y-1 text-xs text-slate-400"></ul>
+            <ul id="resTips" class="list-disc list-inside space-y-1.5 text-xs text-slate-400 leading-relaxed"></ul>
           </div>
         </div>
 
@@ -366,6 +369,26 @@
     </aside>
 
   </main>
+
+  <!-- Mobile & Tablet Sticky Quick-Jump Bar (Hidden on Desktop lg+) -->
+  <nav class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-3 py-2 shadow-2xl">
+    <div class="max-w-xl mx-auto flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="text-[10px] text-slate-400 uppercase tracking-wider">Live Estimate</div>
+        <div class="text-xs font-bold text-white truncate">
+          <span id="mobileBarDistance" class="text-teal-400">0 km</span>
+          <span class="text-slate-600 mx-1">•</span>
+          <span id="mobileBarBudget" class="text-indigo-300">LKR 0</span>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+        <a href="#setupSection" class="px-2.5 py-1.5 rounded-lg bg-slate-800 text-slate-200 text-[11px] font-medium">Setup</a>
+        <a href="#mapSection" class="px-2.5 py-1.5 rounded-lg bg-slate-800 text-slate-200 text-[11px] font-medium">Map</a>
+        <a href="#timelineSection" class="px-2.5 py-1.5 rounded-lg bg-slate-800 text-slate-200 text-[11px] font-medium">Timeline</a>
+        <a href="#budgetSection" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold">Budget</a>
+      </div>
+    </div>
+  </nav>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="app.js"></script>

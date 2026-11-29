@@ -1,5 +1,5 @@
 // 👇 OYAGE CARTO API KEY EKA PAHALA QUOTES ATHULATA PASTE KARANNA
-const CARTO_API_KEY = "OYAGE_CARTO_API_KEY_EKA";
+const CARTO_API_KEY = "OYAGE_CARTO_API_KEY_EKA_METHANATA_DANNA";
 const API_BASE = "/api/ai";
 
 // Core Trip State
@@ -32,6 +32,11 @@ L.tileLayer(`https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?k
   attribution: "&copy; OpenStreetMap &copy; CARTO",
   maxZoom: 19
 }).addTo(map);
+
+// Fix map rendering when rotating mobile screen or resizing window
+window.addEventListener("resize", () => {
+  setTimeout(() => map.invalidateSize(), 200);
+});
 
 let markersLayer = L.layerGroup().addTo(map);
 let routeLine = null;
@@ -68,6 +73,10 @@ function updateSummary() {
   document.getElementById("sumDistance").textContent = `${tripState.totalDistanceKm} km`;
   document.getElementById("routeStatus").textContent = `Est. Route: ${tripState.totalDistanceKm} km`;
   document.getElementById("sumStayCost").textContent = `LKR ${Number(tripState.accommodation.priceLKR).toLocaleString()}`;
+
+  // Update Mobile Bottom Bar
+  const mobDist = document.getElementById("mobileBarDistance");
+  if (mobDist) mobDist.textContent = `${tripState.totalDistanceKm} km`;
 }
 
 async function updateMapAndRoute() {
@@ -113,7 +122,7 @@ async function updateMapAndRoute() {
       tripState.totalDistanceKm = Number((route.distance / 1000).toFixed(1));
       const latLngs = route.geometry.coordinates.map(c => [c[1], c[0]]);
       routeLine = L.polyline(latLngs, { color: "#14b8a6", weight: 4, opacity: 0.85 }).addTo(map);
-      map.fitBounds(routeLine.getBounds(), { padding: [30, 30] });
+      map.fitBounds(routeLine.getBounds(), { padding: [25, 25] });
     }
   } catch (err) {
     console.error("Routing error:", err);
@@ -130,17 +139,17 @@ function renderBucketList() {
     const isStart = index === 0;
     const pinUrl = `https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}`;
     const li = document.createElement("li");
-    li.className = "flex items-center justify-between bg-slate-950 border border-slate-800 px-3.5 py-2.5 rounded-lg text-sm";
+    li.className = "flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 bg-slate-950 border border-slate-800 px-3 sm:px-3.5 py-2.5 rounded-lg text-xs sm:text-sm";
     li.innerHTML = `
-      <div class="flex items-center gap-2.5 min-w-0">
-        <span class="px-2 py-0.5 rounded text-[11px] font-bold shrink-0 ${isStart ? "bg-indigo-950 text-indigo-300 border border-indigo-500/30" : "bg-teal-950 text-teal-400 border border-teal-500/30"}">
+      <div class="flex items-center gap-2 min-w-0 flex-1">
+        <span class="px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-bold shrink-0 ${isStart ? "bg-indigo-950 text-indigo-300 border border-indigo-500/30" : "bg-teal-950 text-teal-400 border border-teal-500/30"}">
           ${isStart ? "START" : `#${index}`}
         </span>
         <span class="text-slate-200 truncate">${place.name}</span>
       </div>
-      <div class="flex items-center gap-3 shrink-0 ml-2">
-        <a href="${pinUrl}" target="_blank" rel="noopener noreferrer" class="text-xs text-teal-400 hover:underline">Map ↗</a>
-        <button onclick="removePlace(${index})" class="text-xs text-slate-500 hover:text-rose-400 transition">Remove</button>
+      <div class="flex items-center gap-3 shrink-0 ml-auto">
+        <a href="${pinUrl}" target="_blank" rel="noopener noreferrer" class="text-xs text-teal-400 hover:underline py-1">Map ↗</a>
+        <button onclick="removePlace(${index})" class="text-xs text-slate-400 hover:text-rose-400 transition py-1">Remove</button>
       </div>
     `;
     bucketListEl.appendChild(li);
@@ -174,7 +183,7 @@ async function searchPlaces() {
     const results = await res.json();
 
     if (results.length === 0) {
-      searchResultsEl.innerHTML = `<div class="p-3 text-xs text-slate-400">No exact match found. Try a nearby town or click on the map!</div>`;
+      searchResultsEl.innerHTML = `<div class="p-3 text-xs text-slate-400">No exact match found. Try a nearby town or tap on the map!</div>`;
       return;
     }
 
@@ -183,7 +192,7 @@ async function searchPlaces() {
       const shortName = item.display_name.split(",").slice(0, 2).join(", ");
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "w-full text-left px-3.5 py-2.5 text-xs hover:bg-slate-900 transition flex flex-col gap-0.5";
+      btn.className = "w-full text-left px-3.5 py-3 sm:py-2.5 text-xs hover:bg-slate-900 active:bg-slate-800 transition flex flex-col gap-0.5";
       btn.innerHTML = `
         <span class="font-medium text-white">${shortName}</span>
         <span class="text-[11px] text-slate-500 truncate">${item.display_name}</span>
@@ -301,7 +310,7 @@ discoverAiBtn.addEventListener("click", async () => {
     gemsBox.innerHTML = "";
     data.hiddenGems.forEach(gem => {
       const card = document.createElement("div");
-      card.className = "bg-slate-950 border border-indigo-500/20 rounded-lg p-3 flex flex-col justify-between gap-2";
+      card.className = "bg-slate-950 border border-indigo-500/20 rounded-lg p-3 flex flex-col justify-between gap-2.5";
       card.innerHTML = `
         <div>
           <span class="text-[10px] text-indigo-400 font-semibold uppercase">${gem.category}</span>
@@ -309,7 +318,7 @@ discoverAiBtn.addEventListener("click", async () => {
           <p class="text-[11px] text-slate-400 mt-1 line-clamp-2">${gem.reason}</p>
         </div>
         <button type="button" onclick="addPlaceToState('${gem.name.replace(/'/g, "\\'")}', ${gem.lat}, ${gem.lng})"
-          class="w-full text-center text-[11px] bg-teal-950 hover:bg-teal-900 text-teal-300 border border-teal-500/30 py-1 rounded transition">
+          class="w-full min-h-[36px] text-center text-xs bg-teal-950 hover:bg-teal-900 active:bg-teal-800 text-teal-300 border border-teal-500/30 py-1.5 rounded transition font-medium">
           + Add to Route
         </button>
       `;
@@ -322,7 +331,7 @@ discoverAiBtn.addEventListener("click", async () => {
       const nights = Math.max(1, tripState.nights);
       const estTotal = stay.estimatedPricePerNightLKR * nights;
       const card = document.createElement("div");
-      card.className = "bg-slate-950 border border-indigo-500/20 rounded-lg p-3 flex flex-col justify-between gap-2";
+      card.className = "bg-slate-950 border border-indigo-500/20 rounded-lg p-3 flex flex-col justify-between gap-2.5";
       card.innerHTML = `
         <div>
           <span class="text-[10px] text-indigo-400 font-semibold">${stay.area}</span>
@@ -331,7 +340,7 @@ discoverAiBtn.addEventListener("click", async () => {
           <p class="text-[11px] text-slate-400 mt-1 line-clamp-2">${stay.note}</p>
         </div>
         <button type="button" onclick="applySuggestedStay('${stay.name.replace(/'/g, "\\'")}', ${estTotal})"
-          class="w-full text-center text-[11px] bg-indigo-950 hover:bg-indigo-900 text-indigo-300 border border-indigo-500/30 py-1 rounded transition">
+          class="w-full min-h-[36px] text-center text-xs bg-indigo-950 hover:bg-indigo-900 active:bg-indigo-800 text-indigo-300 border border-indigo-500/30 py-1.5 rounded transition font-medium">
           Use Stay (~LKR ${estTotal.toLocaleString()})
         </button>
       `;
@@ -379,9 +388,14 @@ calcBtn.addEventListener("click", async () => {
 
     document.getElementById("aiBudgetResult").classList.remove("hidden");
 
-    document.getElementById("resTarget").textContent = `LKR ${data.recommendedTargetLKR.toLocaleString()}`;
+    const formattedTarget = `LKR ${data.recommendedTargetLKR.toLocaleString()}`;
+    document.getElementById("resTarget").textContent = formattedTarget;
     document.getElementById("resSubtotal").textContent = `LKR ${data.subtotalLKR.toLocaleString()}`;
     document.getElementById("resPerPerson").textContent = `LKR ${data.perPersonLKR.toLocaleString()} / person`;
+
+    // Update Mobile Sticky Bottom Bar Budget
+    const mobBudget = document.getElementById("mobileBarBudget");
+    if (mobBudget) mobBudget.textContent = formattedTarget;
 
     const vt = data.vehicleTelemetry;
     const tankGrid = document.getElementById("tankStatsGrid");
@@ -497,17 +511,17 @@ timelineBtn.addEventListener("click", async () => {
       dayWrapper.className = "space-y-3";
 
       dayWrapper.innerHTML = `
-        <div class="flex items-center justify-between border-b border-slate-800 pb-2">
-          <div class="flex items-center gap-2">
-            <span class="px-2.5 py-0.5 rounded-md bg-teal-600 text-white text-xs font-bold">Day ${dayObj.dayNumber}</span>
-            <h3 class="text-sm font-semibold text-white">${dayObj.dayTitle}</h3>
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="px-2.5 py-0.5 rounded-md bg-teal-600 text-white text-xs font-bold shrink-0">Day ${dayObj.dayNumber}</span>
+            <h3 class="text-xs sm:text-sm font-semibold text-white truncate">${dayObj.dayTitle}</h3>
           </div>
-          <span class="text-xs text-slate-400">${dateLabel}</span>
+          <span class="text-[11px] sm:text-xs text-slate-400 shrink-0">${dateLabel}</span>
         </div>
       `;
 
       const eventsList = document.createElement("div");
-      eventsList.className = "relative border-l-2 border-slate-800 ml-3 pl-5 space-y-4 py-1";
+      eventsList.className = "relative border-l-2 border-slate-800 ml-2.5 sm:ml-3 pl-4 sm:pl-5 space-y-3.5 sm:space-y-4 py-1";
 
       dayObj.events.forEach((ev) => {
         const hasCoords = ev.lat && ev.lng && (ev.lat !== 0 || ev.lng !== 0);
@@ -520,15 +534,15 @@ timelineBtn.addEventListener("click", async () => {
         previousStop = queryParam;
 
         const itemEl = document.createElement("div");
-        itemEl.className = "relative bg-slate-950 border border-slate-800/90 rounded-xl p-3.5 hover:border-slate-700 transition";
+        itemEl.className = "relative bg-slate-950 border border-slate-800/90 rounded-xl p-3 sm:p-3.5 hover:border-slate-700 transition";
         itemEl.innerHTML = `
           <!-- Timeline Dot -->
-          <span class="absolute -left-[27px] top-4 w-3 h-3 rounded-full bg-teal-400 ring-4 ring-slate-900"></span>
+          <span class="absolute -left-[23px] sm:-left-[27px] top-4 w-3 h-3 rounded-full bg-teal-400 ring-4 ring-slate-900"></span>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-            <div class="flex items-center gap-2">
-              <span class="text-xs font-bold text-teal-400 bg-teal-950/60 px-2 py-0.5 rounded">${ev.time}</span>
-              <h4 class="text-sm font-semibold text-white">${ev.placeName}</h4>
+          <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-[11px] sm:text-xs font-bold text-teal-400 bg-teal-950/60 px-2 py-0.5 rounded shrink-0">${ev.time}</span>
+              <h4 class="text-xs sm:text-sm font-semibold text-white">${ev.placeName}</h4>
             </div>
             <span class="text-[10px] px-2 py-0.5 rounded border font-medium ${getTagBadgeClasses(ev.tag)}">
               ${ev.tag}
@@ -537,15 +551,15 @@ timelineBtn.addEventListener("click", async () => {
 
           <p class="text-xs text-slate-400 leading-relaxed mb-3">${ev.description}</p>
 
-          <!-- Google Maps Action Links -->
+          <!-- Touch-Friendly Google Maps Action Links -->
           <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/70">
             <a href="${placeMapUrl}" target="_blank" rel="noopener noreferrer"
-              class="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-teal-300 border border-slate-700 transition">
+              class="flex-1 sm:flex-initial justify-center inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-2 sm:py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-teal-300 border border-slate-700 transition">
               📍 Google Maps Pin ↗
             </a>
             <a href="${directionsUrl}" target="_blank" rel="noopener noreferrer"
-              class="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-md bg-indigo-950/70 hover:bg-indigo-900/70 text-indigo-300 border border-indigo-500/30 transition">
-              🧭 Directions from Prev ↗
+              class="flex-1 sm:flex-initial justify-center inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-2 sm:py-1 rounded-md bg-indigo-950/70 hover:bg-indigo-900/70 text-indigo-300 border border-indigo-500/30 transition">
+              🧭 Directions ↗
             </a>
           </div>
         `;
@@ -582,16 +596,16 @@ const stayPriceInput = document.getElementById("stayPrice");
 
 paidStayTab.addEventListener("click", () => {
   tripState.accommodation.type = "Paid";
-  paidStayTab.className = "px-3 py-1 rounded-md bg-teal-600 text-white font-medium";
-  freeStayTab.className = "px-3 py-1 rounded-md text-slate-400 hover:text-white";
+  paidStayTab.className = "flex-1 sm:flex-initial px-3 py-1.5 rounded-md bg-teal-600 text-white font-medium transition";
+  freeStayTab.className = "flex-1 sm:flex-initial px-3 py-1.5 rounded-md text-slate-400 hover:text-white transition";
   stayPriceInput.disabled = false;
   updateSummary();
 });
 
 freeStayTab.addEventListener("click", () => {
   tripState.accommodation.type = "Friend's Place";
-  freeStayTab.className = "px-3 py-1 rounded-md bg-teal-600 text-white font-medium";
-  paidStayTab.className = "px-3 py-1 rounded-md text-slate-400 hover:text-white";
+  freeStayTab.className = "flex-1 sm:flex-initial px-3 py-1.5 rounded-md bg-teal-600 text-white font-medium transition";
+  paidStayTab.className = "flex-1 sm:flex-initial px-3 py-1.5 rounded-md text-slate-400 hover:text-white transition";
   stayPriceInput.value = 0;
   stayPriceInput.disabled = true;
   tripState.accommodation.priceLKR = 0;
