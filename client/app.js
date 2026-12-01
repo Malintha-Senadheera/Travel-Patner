@@ -1,20 +1,63 @@
 // 👇 OYAGE CARTO API KEY EKA PAHALA QUOTES ATHULATA PASTE KARANNA
-const CARTO_API_KEY = "OYAGE_CARTO_API_KEY_EKA_METHANATA_DANNA";
+const CARTO_API_KEY = "cb1_5i34_1_ff5136eb4d890c16a8dc146d";
 const API_BASE = "/api/ai";
+
+// ==========================================
+// Sri Lankan Vehicle Database (Model, Year, Tank, km/L)
+// ==========================================
+const SRI_LANKA_VEHICLES = [
+  // Motorbikes & Scooters
+  { model: "Bajaj Platina 125", type: "Motorbike", year: "2012–2024", tankLiters: 11.0, kmPerL: 62, fuelGrade: "PETROL_92" },
+  { model: "Bajaj Platina 100", type: "Motorbike", year: "2010–2024", tankLiters: 11.5, kmPerL: 68, fuelGrade: "PETROL_92" },
+  { model: "Bajaj CT 100", type: "Motorbike", year: "2008–2024", tankLiters: 10.5, kmPerL: 66, fuelGrade: "PETROL_92" },
+  { model: "Bajaj Discover 125", type: "Motorbike", year: "2011–2023", tankLiters: 10.0, kmPerL: 58, fuelGrade: "PETROL_92" },
+  { model: "Bajaj Pulsar 150", type: "Motorbike", year: "2010–2024", tankLiters: 15.0, kmPerL: 48, fuelGrade: "PETROL_92" },
+  { model: "Bajaj Pulsar NS160 / N160", type: "Motorbike", year: "2018–2025", tankLiters: 12.0, kmPerL: 45, fuelGrade: "PETROL_92" },
+  { model: "Bajaj Pulsar NS200", type: "Motorbike", year: "2015–2025", tankLiters: 12.0, kmPerL: 36, fuelGrade: "PETROL_95" },
+  { model: "Yamaha FZ-S V2 / V3", type: "Motorbike", year: "2015–2024", tankLiters: 12.0, kmPerL: 45, fuelGrade: "PETROL_92" },
+  { model: "Yamaha MT-15", type: "Motorbike", year: "2019–2025", tankLiters: 10.0, kmPerL: 46, fuelGrade: "PETROL_95" },
+  { model: "Yamaha R15 V3 / V4", type: "Motorbike", year: "2018–2025", tankLiters: 11.0, kmPerL: 44, fuelGrade: "PETROL_95" },
+  { model: "Honda Dio 110", type: "Motorbike", year: "2014–2024", tankLiters: 5.3, kmPerL: 48, fuelGrade: "PETROL_92" },
+  { model: "Honda Hornet 250", type: "Motorbike", year: "2000–2007", tankLiters: 16.0, kmPerL: 26, fuelGrade: "PETROL_95" },
+  { model: "Honda XR 250 Baja", type: "Motorbike", year: "1998–2006", tankLiters: 14.0, kmPerL: 28, fuelGrade: "PETROL_92" },
+  { model: "TVS NTorq 125", type: "Motorbike", year: "2018–2024", tankLiters: 5.8, kmPerL: 44, fuelGrade: "PETROL_92" },
+  { model: "TVS Apache RTR 160 4V", type: "Motorbike", year: "2018–2024", tankLiters: 12.0, kmPerL: 45, fuelGrade: "PETROL_92" },
+  { model: "Hero Splendor Plus", type: "Motorbike", year: "2010–2024", tankLiters: 9.8, kmPerL: 65, fuelGrade: "PETROL_92" },
+  { model: "Hero Hunk 150", type: "Motorbike", year: "2012–2023", tankLiters: 12.4, kmPerL: 48, fuelGrade: "PETROL_92" },
+  { model: "KTM 250 Duke", type: "Motorbike", year: "2017–2025", tankLiters: 13.4, kmPerL: 32, fuelGrade: "PETROL_95" },
+  { model: "Suzuki GN 125", type: "Motorbike", year: "2005–2020", tankLiters: 10.3, kmPerL: 46, fuelGrade: "PETROL_92" },
+
+  // Cars & Vans
+  { model: "Suzuki Alto 800", type: "Car / Van", year: "2010–2020", tankLiters: 35.0, kmPerL: 18, fuelGrade: "PETROL_92" },
+  { model: "Suzuki Wagon R (Hybrid)", type: "Car / Van", year: "2014–2023", tankLiters: 27.0, kmPerL: 20, fuelGrade: "PETROL_92" },
+  { model: "Suzuki Spacia", type: "Car / Van", year: "2015–2023", tankLiters: 27.0, kmPerL: 19, fuelGrade: "PETROL_92" },
+  { model: "Suzuki Every Van", type: "Car / Van", year: "2012–2022", tankLiters: 37.0, kmPerL: 14, fuelGrade: "PETROL_92" },
+  { model: "Toyota Aqua (Hybrid)", type: "Car / Van", year: "2012–2020", tankLiters: 36.0, kmPerL: 22, fuelGrade: "PETROL_92" },
+  { model: "Toyota Prius (Hybrid)", type: "Car / Van", year: "2010–2020", tankLiters: 45.0, kmPerL: 20, fuelGrade: "PETROL_92" },
+  { model: "Toyota Vitz", type: "Car / Van", year: "2008–2020", tankLiters: 42.0, kmPerL: 15, fuelGrade: "PETROL_92" },
+  { model: "Toyota Axio / Premio", type: "Car / Van", year: "2008–2020", tankLiters: 50.0, kmPerL: 14, fuelGrade: "PETROL_92" },
+  { model: "Toyota KDH Van (Diesel)", type: "Car / Van", year: "2008–2020", tankLiters: 70.0, kmPerL: 10, fuelGrade: "AUTO_DIESEL" },
+  { model: "Honda Vezel (Hybrid)", type: "Car / Van", year: "2014–2020", tankLiters: 40.0, kmPerL: 17, fuelGrade: "PETROL_92" },
+  { model: "Honda Fit GP5", type: "Car / Van", year: "2013–2019", tankLiters: 40.0, kmPerL: 18, fuelGrade: "PETROL_92" },
+  { model: "Perodua Axia", type: "Car / Van", year: "2015–2020", tankLiters: 33.0, kmPerL: 17, fuelGrade: "PETROL_92" },
+  { model: "Micro Panda", type: "Car / Van", year: "2011–2018", tankLiters: 35.0, kmPerL: 14, fuelGrade: "PETROL_92" }
+];
 
 // Core Trip State
 const tripState = {
   tripName: "",
   destination: "",
+  tripType: "Couple", // Solo | Couple | Family | Friends
+  travelers: 2,
   startDate: "",
   departureTime: "06:00",
   endDate: "",
   returnTime: "20:00",
   days: 3,
   nights: 2,
-  travelers: 2,
-  transportMode: "Motorbike",
+  transportMode: "Motorbike", // Motorbike | Car / Van | Public Transport
   vehicleModel: "",
+  vehicleSpecs: null, // { isKnown, year, tankCapacityLiters, fuelEconomyKmPerL, fuelGrade }
   roundTrip: true,
   totalDistanceKm: 0,
   bucketList: [], // [{ name, lat, lng }]
@@ -28,12 +71,11 @@ const tripState = {
 
 // Initialize Leaflet Map
 const map = L.map("tripMap").setView([7.8731, 80.7718], 7);
-L.tileLayer(`https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=cb1_5i34_1_ff5136eb4d890c16a8dc146d`, {
+L.tileLayer(`https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=${CARTO_API_KEY}`, {
   attribution: "&copy; OpenStreetMap &copy; CARTO",
   maxZoom: 19
 }).addTo(map);
 
-// Fix map rendering when rotating mobile screen or resizing window
 window.addEventListener("resize", () => {
   setTimeout(() => map.invalidateSize(), 200);
 });
@@ -60,7 +102,8 @@ function formatTime12Hour(time24) {
 function updateSummary() {
   document.getElementById("headerTripTitle").textContent = tripState.tripName || "Untitled Trip";
   document.getElementById("sumDest").textContent = tripState.destination || "-";
-  document.getElementById("sumMeta").textContent = `${tripState.days}D / ${tripState.nights}N • ${tripState.travelers} Pax`;
+  document.getElementById("sumMeta").textContent =
+    `${tripState.days}D / ${tripState.nights}N • ${tripState.tripType} (${tripState.travelers} Pax)`;
   document.getElementById("sumTimeWindow").textContent =
     `Dep ${formatTime12Hour(tripState.departureTime)} → Ret ${formatTime12Hour(tripState.returnTime)}`;
 
@@ -74,11 +117,226 @@ function updateSummary() {
   document.getElementById("routeStatus").textContent = `Est. Route: ${tripState.totalDistanceKm} km`;
   document.getElementById("sumStayCost").textContent = `LKR ${Number(tripState.accommodation.priceLKR).toLocaleString()}`;
 
-  // Update Mobile Bottom Bar
   const mobDist = document.getElementById("mobileBarDistance");
   if (mobDist) mobDist.textContent = `${tripState.totalDistanceKm} km`;
 }
 
+// ==========================================
+// Trip Group Type Pills (Solo / Couple / Family / Friends)
+// ==========================================
+const tripTypeBtns = document.querySelectorAll(".trip-type-btn");
+const travelersInput = document.getElementById("travelers");
+
+tripTypeBtns.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const selectedType = btn.dataset.type;
+    const defaultPax = Number(btn.dataset.defaultPax) || 1;
+
+    tripTypeBtns.forEach((b) => {
+      b.className = "trip-type-btn min-h-[42px] px-2.5 py-2 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200";
+    });
+    btn.className = "trip-type-btn min-h-[42px] px-2.5 py-2 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition bg-teal-950/80 border-teal-500 text-teal-300 shadow-sm";
+
+    tripState.tripType = selectedType;
+    tripState.travelers = defaultPax;
+    travelersInput.value = defaultPax;
+    updateSummary();
+  });
+});
+
+travelersInput.addEventListener("input", (e) => {
+  tripState.travelers = Math.max(1, Number(e.target.value) || 1);
+  updateSummary();
+});
+
+// ==========================================
+// Transport Mode Icon Cards + Searchable Vehicle Dropdown
+// ==========================================
+const transportCards = document.querySelectorAll(".transport-card");
+const vehicleModelBox = document.getElementById("vehicleModelBox");
+const vehicleSearchInput = document.getElementById("vehicleSearchInput");
+const vehicleDropdown = document.getElementById("vehicleDropdown");
+const clearVehicleBtn = document.getElementById("clearVehicleBtn");
+const selectedVehiclePill = document.getElementById("selectedVehiclePill");
+
+function renderVehicleDropdown(query = "") {
+  const q = query.trim().toLowerCase();
+  const modeVehicles = SRI_LANKA_VEHICLES.filter((v) => v.type === tripState.transportMode);
+  const filtered = q
+    ? modeVehicles.filter((v) => v.model.toLowerCase().includes(q) || v.year.includes(q))
+    : modeVehicles;
+
+  vehicleDropdown.innerHTML = "";
+
+  filtered.forEach((v) => {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "w-full text-left px-3.5 py-2.5 hover:bg-slate-900 active:bg-slate-800 transition flex flex-wrap items-center justify-between gap-2";
+    item.innerHTML = `
+      <div>
+        <div class="text-xs font-semibold text-white">${v.model}</div>
+        <div class="text-[11px] text-slate-500">Year: ${v.year}</div>
+      </div>
+      <div class="flex items-center gap-1.5 text-[11px]">
+        <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-teal-300 font-medium">⛽ ${v.tankLiters}L Tank</span>
+        <span class="px-2 py-0.5 rounded bg-indigo-950/70 border border-indigo-500/30 text-indigo-300 font-medium">~${v.kmPerL} km/L</span>
+      </div>
+    `;
+    item.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      selectKnownVehicle(v);
+    });
+    vehicleDropdown.appendChild(item);
+  });
+
+  // Always offer manual custom vehicle option when user types something
+  if (q.length > 0) {
+    const customBtn = document.createElement("button");
+    customBtn.type = "button";
+    customBtn.className = "w-full text-left px-3.5 py-2.5 bg-indigo-950/30 hover:bg-indigo-950/60 transition flex items-center justify-between gap-2";
+    customBtn.innerHTML = `
+      <span class="text-xs text-indigo-300">✍️ Use custom vehicle: <strong class="text-white">"${query.trim()}"</strong></span>
+      <span class="text-[10px] px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-500/30">AI Auto-Specs</span>
+    `;
+    customBtn.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      selectCustomVehicle(query.trim());
+    });
+    vehicleDropdown.appendChild(customBtn);
+  }
+
+  vehicleDropdown.classList.remove("hidden");
+}
+
+function selectKnownVehicle(v) {
+  tripState.vehicleModel = v.model;
+  tripState.vehicleSpecs = {
+    isKnown: true,
+    year: v.year,
+    tankCapacityLiters: v.tankLiters,
+    fuelEconomyKmPerL: v.kmPerL,
+    fuelGrade: v.fuelGrade
+  };
+
+  vehicleSearchInput.value = v.model;
+  clearVehicleBtn.classList.remove("hidden");
+  vehicleDropdown.classList.add("hidden");
+
+  selectedVehiclePill.classList.remove("hidden");
+  document.getElementById("pillVehicleName").textContent = v.model;
+  document.getElementById("pillVehicleYear").textContent = `(${v.year})`;
+  document.getElementById("pillVehicleSpecs").innerHTML = `
+    <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-teal-300">Tank: ${v.tankLiters}L</span>
+    <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-indigo-300">~${v.kmPerL} km/L</span>
+  `;
+
+  updateSummary();
+}
+
+function selectCustomVehicle(customName) {
+  tripState.vehicleModel = customName;
+  tripState.vehicleSpecs = null; // AI will auto-detect specs on backend
+
+  vehicleSearchInput.value = customName;
+  clearVehicleBtn.classList.remove("hidden");
+  vehicleDropdown.classList.add("hidden");
+
+  if (customName) {
+    selectedVehiclePill.classList.remove("hidden");
+    document.getElementById("pillVehicleName").textContent = customName;
+    document.getElementById("pillVehicleYear").textContent = "(Custom)";
+    document.getElementById("pillVehicleSpecs").innerHTML = `
+      <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-amber-300">AI Auto-Detects Tank & km/L</span>
+    `;
+  } else {
+    selectedVehiclePill.classList.add("hidden");
+  }
+
+  updateSummary();
+}
+
+function clearVehicleSelection() {
+  tripState.vehicleModel = "";
+  tripState.vehicleSpecs = null;
+  vehicleSearchInput.value = "";
+  clearVehicleBtn.classList.add("hidden");
+  selectedVehiclePill.classList.add("hidden");
+  updateSummary();
+}
+
+vehicleSearchInput.addEventListener("focus", () => renderVehicleDropdown(vehicleSearchInput.value));
+vehicleSearchInput.addEventListener("input", (e) => {
+  const val = e.target.value;
+  clearVehicleBtn.classList.toggle("hidden", val.length === 0);
+
+  // Check if exact match exists in DB
+  const exactMatch = SRI_LANKA_VEHICLES.find(
+    (v) => v.type === tripState.transportMode && v.model.toLowerCase() === val.trim().toLowerCase()
+  );
+
+  if (exactMatch) {
+    tripState.vehicleModel = exactMatch.model;
+    tripState.vehicleSpecs = {
+      isKnown: true,
+      year: exactMatch.year,
+      tankCapacityLiters: exactMatch.tankLiters,
+      fuelEconomyKmPerL: exactMatch.kmPerL,
+      fuelGrade: exactMatch.fuelGrade
+    };
+  } else {
+    tripState.vehicleModel = val.trim();
+    tripState.vehicleSpecs = null;
+    if (val.trim()) {
+      selectedVehiclePill.classList.remove("hidden");
+      document.getElementById("pillVehicleName").textContent = val.trim();
+      document.getElementById("pillVehicleYear").textContent = "(Manual Entry)";
+      document.getElementById("pillVehicleSpecs").innerHTML = `
+        <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-amber-300">AI Auto-Detects Tank & km/L</span>
+      `;
+    } else {
+      selectedVehiclePill.classList.add("hidden");
+    }
+  }
+
+  renderVehicleDropdown(val);
+  updateSummary();
+});
+
+vehicleSearchInput.addEventListener("blur", () => {
+  setTimeout(() => vehicleDropdown.classList.add("hidden"), 150);
+});
+
+clearVehicleBtn.addEventListener("click", clearVehicleSelection);
+
+transportCards.forEach((card) => {
+  card.addEventListener("click", () => {
+    const mode = card.dataset.mode;
+    transportCards.forEach((c) => {
+      c.className = "transport-card min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200";
+    });
+    card.className = "transport-card min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition bg-teal-950/80 border-teal-500 text-teal-300 shadow-sm";
+
+    if (tripState.transportMode !== mode) {
+      clearVehicleSelection();
+    }
+    tripState.transportMode = mode;
+
+    if (mode === "Public Transport") {
+      vehicleModelBox.style.display = "none";
+    } else {
+      vehicleModelBox.style.display = "block";
+      vehicleSearchInput.placeholder = mode === "Motorbike"
+        ? "Search e.g. Bajaj Platina 125, Pulsar N160, MT-15... or type manually"
+        : "Search e.g. Wagon R, Aqua, Vitz, KDH Van... or type manually";
+    }
+
+    updateSummary();
+  });
+});
+
+// ==========================================
+// Map, Routing & Bucket List
+// ==========================================
 async function updateMapAndRoute() {
   markersLayer.clearLayers();
   if (routeLine) {
@@ -299,7 +557,9 @@ discoverAiBtn.addEventListener("click", async () => {
       body: JSON.stringify({
         destination: dest,
         bucketList: tripState.bucketList,
-        days: tripState.days
+        days: tripState.days,
+        tripType: tripState.tripType,
+        travelers: tripState.travelers
       })
     });
 
@@ -393,7 +653,6 @@ calcBtn.addEventListener("click", async () => {
     document.getElementById("resSubtotal").textContent = `LKR ${data.subtotalLKR.toLocaleString()}`;
     document.getElementById("resPerPerson").textContent = `LKR ${data.perPersonLKR.toLocaleString()} / person`;
 
-    // Update Mobile Sticky Bottom Bar Budget
     const mobBudget = document.getElementById("mobileBarBudget");
     if (mobBudget) mobBudget.textContent = formattedTarget;
 
@@ -492,7 +751,6 @@ timelineBtn.addEventListener("click", async () => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Server error");
 
-    // 1. Build Full Multi-Stop Google Maps Route URL
     const waypoints = [...tripState.bucketList];
     if (tripState.roundTrip) {
       waypoints.push(tripState.bucketList[0]);
@@ -501,7 +759,6 @@ timelineBtn.addEventListener("click", async () => {
     openFullGoogleMapsLink.href = `https://www.google.com/maps/dir/${dirCoords}`;
     fullRouteBanner.classList.remove("hidden");
 
-    // 2. Render Day-by-Day Timeline
     timelineContainer.innerHTML = "";
     let previousStop = null;
 
@@ -536,7 +793,6 @@ timelineBtn.addEventListener("click", async () => {
         const itemEl = document.createElement("div");
         itemEl.className = "relative bg-slate-950 border border-slate-800/90 rounded-xl p-3 sm:p-3.5 hover:border-slate-700 transition";
         itemEl.innerHTML = `
-          <!-- Timeline Dot -->
           <span class="absolute -left-[23px] sm:-left-[27px] top-4 w-3 h-3 rounded-full bg-teal-400 ring-4 ring-slate-900"></span>
 
           <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
@@ -551,7 +807,6 @@ timelineBtn.addEventListener("click", async () => {
 
           <p class="text-xs text-slate-400 leading-relaxed mb-3">${ev.description}</p>
 
-          <!-- Touch-Friendly Google Maps Action Links -->
           <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/70">
             <a href="${placeMapUrl}" target="_blank" rel="noopener noreferrer"
               class="flex-1 sm:flex-initial justify-center inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-2 sm:py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-teal-300 border border-slate-700 transition">
@@ -581,14 +836,6 @@ timelineBtn.addEventListener("click", async () => {
 document.getElementById("roundTripCheck").addEventListener("change", (e) => { tripState.roundTrip = e.target.checked; updateMapAndRoute(); });
 document.getElementById("tripName").addEventListener("input", (e) => { tripState.tripName = e.target.value; updateSummary(); });
 document.getElementById("destination").addEventListener("input", (e) => { tripState.destination = e.target.value; updateSummary(); });
-document.getElementById("travelers").addEventListener("input", (e) => { tripState.travelers = Number(e.target.value) || 1; updateSummary(); });
-document.getElementById("vehicleModel").addEventListener("input", (e) => { tripState.vehicleModel = e.target.value; updateSummary(); });
-
-document.getElementById("transportMode").addEventListener("change", (e) => {
-  tripState.transportMode = e.target.value;
-  document.getElementById("vehicleModelBox").style.display = e.target.value === "Public Transport" ? "none" : "block";
-  updateSummary();
-});
 
 const paidStayTab = document.getElementById("paidStayTab");
 const freeStayTab = document.getElementById("freeStayTab");

@@ -1,14 +1,14 @@
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
-import { GoogleGenAI, Type } from "@google/genai";
 import path from "path";
 import { fileURLToPath } from "url";
+import { GoogleGenAI, Type } from "@google/genai";
+
+dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-dotenv.config();
 
 const app = express();
 app.use(cors());
@@ -100,7 +100,6 @@ async function getLiveSriLankaFuelPrices() {
     console.error("Live fuel search error, using latest fallback:", err.message);
   }
 
-  // Fallback to CEYPETCO Nov 29, 2026 midnight revised rates
   return {
     petrol92: 394,
     petrol95: 490,
@@ -119,20 +118,20 @@ app.get("/api/fuel-prices", async (req, res) => {
 // 1. Endpoint: AI Hidden Gems & Area Stay Suggestions
 app.post("/api/ai/suggestions", async (req, res) => {
   try {
-    const { destination, bucketList, days } = req.body;
+    const { destination, bucketList, days, tripType = "Couple", travelers = 2 } = req.body;
     const existingNames = bucketList.map((p) => p.name).join(", ") || "None yet";
 
     const prompt = `
-      You are a Sri Lankan travel co-pilot. A user is planning a ${days}-day trip to "${destination}".
+      You are a Sri Lankan travel co-pilot. A user is planning a ${days}-day ${tripType} trip (${travelers} travelers) to "${destination}".
       They have already added these places: [${existingNames}].
-      1. Suggest 3 worthwhile hidden gems or must-visit attractions along or near this route in Sri Lanka that are NOT already in their list. Provide accurate approximate latitude and longitude coordinates in Sri Lanka.
-      2. Suggest 3 real or typical budget-to-midrange accommodations (villas, cabanas, or hotels) near this area with realistic Sri Lankan LKR per-night rates and booking tips.
+      1. Suggest 3 worthwhile hidden gems or must-visit attractions along or near this route in Sri Lanka tailored for a ${tripType} trip that are NOT already in their list. Provide accurate approximate latitude and longitude coordinates in Sri Lanka.
+      2. Suggest 3 real or typical budget-to-midrange accommodations (villas, cabanas, or hotels) near this area suited for ${travelers} people (${tripType} trip) with realistic Sri Lankan LKR per-night rates and booking tips.
     `;
 
     const response = await generateWithFallback({
       contents: prompt,
       config: {
-        temperature: 0.2,
+        temperature: 0.3,
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
@@ -183,14 +182,15 @@ app.post("/api/ai/budget", async (req, res) => {
     const trip = req.body;
     const stopsList = trip.bucketList.map((p) => p.name).join(" -> ");
     const isPrivateVehicle = trip.transportMode === "Motorbike" || trip.transportMode === "Car / Van";
+    const knownSpecs = trip.vehicleSpecs && trip.vehicleSpecs.isKnown ? trip.vehicleSpecs : null;
 
     const liveFuel = isPrivateVehicle ? await getLiveSriLankaFuelPrices() : null;
 
     const prompt = `
       Provide exact, realistic Sri Lankan travel cost parameters for this trip. Be consistent and standard:
       - Destination: ${trip.destination}
+      - Trip Group Type: ${trip.tripType || "Couple"} (${trip.travelers} people)
       - Duration: ${trip.days} days
-      - Travelers: ${trip.travelers} people
       - Transport Mode: ${trip.transportMode}
       - Vehicle Model: ${trip.vehicleModel || "Standard Motorbike"}
       - Total Route Distance: ${trip.totalDistanceKm} km
@@ -199,7 +199,7 @@ app.post("/api/ai/budget", async (req, res) => {
 
       Instructions:
       1. Vehicle Specs (if Motorbike or Car/Van):
-         - fuelEconomyKmPerL: standard real-world Sri Lankan km/L for "${trip.vehicleModel || trip.transportMode}" (e.g., Bajaj Platina 125 = 62, Bajaj CT 100 = 65, Yamaha FZ = 45, Car = 14). If Public Transport, set to 0.
+         - fuelEconomyKmPerL: standard real-world Sri Lankan km/L for "${trip.vehicleModel || trip.transportMode}" (e.g., Bajaj Platina 125 = 62, Bajaj CT 100 = 66, Yamaha FZ = 45, Car = 14). If Public Transport, set to 0.
          - tankCapacityLiters: factory fuel tank capacity in liters for "${trip.vehicleModel || trip.transportMode}" (e.g., Bajaj Platina 125 = 11, Bajaj CT 100 = 10.5, Car = 40). If Public Transport, set to 0.
          - fuelGrade: choose ONE from ["PETROL_92", "PETROL_95", "AUTO_DIESEL", "SUPER_DIESEL", "NONE"] appropriate for "${trip.vehicleModel || trip.transportMode}".
       2. publicTransportTotalLKR: ONLY if Transport Mode is "Public Transport", estimate total bus/train/tuk-tuk fares in LKR for ${trip.travelers} people across ${trip.totalDistanceKm} km. Otherwise set to 0.
@@ -207,7 +207,7 @@ app.post("/api/ai/budget", async (req, res) => {
       4. snacksAndSupermarketPerPersonPerDayLKR: bottled water, cool drinks, tea/ice cream, and supermarket snacks per person per day (typically 400 to 550 LKR).
       5. ticketsTotalLKR: total local citizen entry fees/activities for ${trip.travelers} people across [${stopsList}] (0 if free beaches/temples).
       6. miscAndPharmacyPerTripLKR: small essentials like pain balm, personal hygiene, or minor misc items for the trip (typically 600 to 1000 LKR).
-      7. tips: 3 concise practical tips for this route (mentioning fuel range/refuel stops if on a bike).
+      7. tips: 3 concise practical tips tailored for a ${trip.tripType || "Couple"} trip on this route (mentioning fuel range/refuel stops if on a bike).
     `;
 
     const response = await generateWithFallback({
@@ -248,36 +248,40 @@ app.post("/api/ai/budget", async (req, res) => {
 
     const rates = JSON.parse(response.text);
 
+    // Prefer verified database vehicle specs when selected; fallback to AI specs for custom/manual vehicles
+    const effectiveKmPerL = knownSpecs ? knownSpecs.fuelEconomyKmPerL : rates.fuelEconomyKmPerL;
+    const effectiveTankCap = knownSpecs ? knownSpecs.tankCapacityLiters : (rates.tankCapacityLiters > 0 ? rates.tankCapacityLiters : 11);
+    const effectiveFuelGrade = knownSpecs ? knownSpecs.fuelGrade : rates.fuelGrade;
+
     let transportLKR = 0;
     let vehicleTelemetry = null;
 
-    if (isPrivateVehicle && rates.fuelEconomyKmPerL > 0) {
+    if (isPrivateVehicle && effectiveKmPerL > 0) {
       let livePricePerLiter = liveFuel.petrol92;
       let fuelLabel = "92 Octane Petrol";
 
-      if (rates.fuelGrade === "PETROL_95") {
+      if (effectiveFuelGrade === "PETROL_95") {
         livePricePerLiter = liveFuel.petrol95;
         fuelLabel = "95 Octane Petrol";
-      } else if (rates.fuelGrade === "AUTO_DIESEL") {
+      } else if (effectiveFuelGrade === "AUTO_DIESEL") {
         livePricePerLiter = liveFuel.autoDiesel;
         fuelLabel = "Auto Diesel";
-      } else if (rates.fuelGrade === "SUPER_DIESEL") {
+      } else if (effectiveFuelGrade === "SUPER_DIESEL") {
         livePricePerLiter = liveFuel.superDiesel;
         fuelLabel = "Super Diesel";
       }
 
-      const litersNeeded = Number((trip.totalDistanceKm / rates.fuelEconomyKmPerL).toFixed(2));
-      const tankCap = rates.tankCapacityLiters > 0 ? rates.tankCapacityLiters : 11;
-      const tanksNeeded = Number((litersNeeded / tankCap).toFixed(2));
-      const maxRangePerTankKm = Math.round(rates.fuelEconomyKmPerL * tankCap);
+      const litersNeeded = Number((trip.totalDistanceKm / effectiveKmPerL).toFixed(2));
+      const tanksNeeded = Number((litersNeeded / effectiveTankCap).toFixed(2));
+      const maxRangePerTankKm = Math.round(effectiveKmPerL * effectiveTankCap);
 
       transportLKR = Math.round(litersNeeded * livePricePerLiter);
 
       vehicleTelemetry = {
         isPrivateVehicle: true,
         vehicleName: trip.vehicleModel || trip.transportMode,
-        fuelEconomyKmPerL: rates.fuelEconomyKmPerL,
-        tankCapacityLiters: tankCap,
+        fuelEconomyKmPerL: effectiveKmPerL,
+        tankCapacityLiters: effectiveTankCap,
         fuelType: `${fuelLabel} (Live)`,
         fuelPricePerLiterLKR: livePricePerLiter,
         litersNeeded,
@@ -347,6 +351,7 @@ app.post("/api/ai/timeline", async (req, res) => {
     const prompt = `
       Create a practical, chronological Day-by-Day travel timeline in Sri Lanka for this user-planned trip:
       - Trip Name: ${trip.tripName || trip.destination}
+      - Group Vibe & Size: ${trip.tripType || "Couple"} trip (${trip.travelers} people)
       - Duration: ${trip.days} Days / ${trip.nights} Nights
       - Start Date & Exact Departure Time: ${trip.startDate} at ${depTime}
       - End Date & Target Return Arrival Time: ${trip.endDate} by ${retTime}
@@ -357,11 +362,11 @@ app.post("/api/ai/timeline", async (req, res) => {
       ${formattedStops}
 
       Strict Timing & Scheduling Rules:
-      1. Day 1 MUST begin at the exact user-specified Departure Time (${depTime}) from "${trip.bucketList[0]?.name}". Do NOT schedule any events earlier than ${depTime} on Day 1. (If ${depTime} is late at night, Day 1 should cover departure and night travel/transit only).
+      1. Day 1 MUST begin at the exact user-specified Departure Time (${depTime}) from "${trip.bucketList[0]?.name}". Do NOT schedule any events earlier than ${depTime} on Day 1.
       2. Final Day (Day ${trip.days}) MUST conclude at or before the user's Target Return Time (${retTime}). If Round Trip is Yes, schedule the return arrival back at "${trip.bucketList[0]?.name}" at ${retTime}.
       3. Include ALL stops from the user's bucket list in logical route order, preserving their exact lat and lng coordinates.
       4. Schedule realistic Sri Lankan travel durations, meal/fuel breaks, and check-in at "${trip.accommodation.name || "Accommodation"}" if nights > 0.
-      5. Keep descriptions concise, practical, and helpful.
+      5. Keep descriptions concise, practical, and suited for a ${trip.tripType || "Couple"} trip.
     `;
 
     const response = await generateWithFallback({

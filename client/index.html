@@ -11,7 +11,6 @@
     .leaflet-popup-content-wrapper, .leaflet-popup-tip {
       background: #0f172a; color: #f8fafc; border: 1px solid #1e293b;
     }
-    /* Hide scrollbar for mobile quick-nav pills */
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   </style>
@@ -35,19 +34,20 @@
   <!-- Main Workspace -->
   <main class="max-w-7xl mx-auto px-3.5 sm:px-4 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
 
-    <!-- Left 7 Columns (Desktop) / Full Width Stack (Mobile & Tablet) -->
+    <!-- Left 7 Columns -->
     <div class="lg:col-span-7 space-y-5 sm:space-y-6">
 
       <!-- Step 1: Trip & Transport Setup -->
-      <section id="setupSection" class="scroll-mt-20 bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+      <section id="setupSection" class="scroll-mt-20 bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-sm sm:text-base font-semibold text-white">1. Trip & Transport Setup</h2>
           <span id="durationBadge" class="text-[11px] sm:text-xs px-2.5 py-1 rounded-full bg-teal-950/90 border border-teal-500/30 text-teal-300 font-medium">
             3 Days / 2 Nights
           </span>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+        <!-- Trip Name & Destination -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
             <label class="block text-xs text-slate-400 mb-1">Trip Name</label>
             <input id="tripName" type="text" placeholder="e.g. Hambantota Ride"
@@ -58,9 +58,47 @@
             <input id="destination" type="text" placeholder="e.g. Hambantota & Kataragama"
               class="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-teal-500" />
           </div>
+        </div>
 
-          <!-- Start Date + Departure Time -->
-          <div class="bg-slate-950/60 border border-slate-800/80 rounded-lg p-3 space-y-2.5">
+        <!-- Trip Group Type (Icon Pills) + Travelers Head Count -->
+        <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3.5">
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-end">
+            <div class="sm:col-span-8">
+              <label class="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2">Who's Traveling? (Trip Vibe)</label>
+              <div id="tripTypeGroup" class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <button type="button" data-type="Solo" data-default-pax="1"
+                  class="trip-type-btn min-h-[42px] px-2.5 py-2 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200">
+                  <span>🧍</span><span>Solo</span>
+                </button>
+                <button type="button" data-type="Couple" data-default-pax="2"
+                  class="trip-type-btn min-h-[42px] px-2.5 py-2 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition bg-teal-950/80 border-teal-500 text-teal-300 shadow-sm">
+                  <span>💑</span><span>Couple</span>
+                </button>
+                <button type="button" data-type="Family" data-default-pax="4"
+                  class="trip-type-btn min-h-[42px] px-2.5 py-2 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200">
+                  <span>👨‍👩‍👧‍👦</span><span>Family</span>
+                </button>
+                <button type="button" data-type="Friends" data-default-pax="4"
+                  class="trip-type-btn min-h-[42px] px-2.5 py-2 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200">
+                  <span>👯</span><span>Friends</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="sm:col-span-4">
+              <label class="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2">Head Count (Pax)</label>
+              <div class="relative">
+                <input id="travelers" type="number" min="1" max="50" value="2"
+                  class="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-lg pl-3 pr-12 py-2 text-base sm:text-sm font-semibold text-white focus:outline-none focus:border-teal-500" />
+                <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-500 pointer-events-none">Pax</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Departure & Return Schedules -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 space-y-2.5">
             <span class="block text-[11px] font-semibold text-teal-400 uppercase tracking-wider">Departure Schedule</span>
             <div class="grid grid-cols-2 gap-2">
               <div>
@@ -76,8 +114,7 @@
             </div>
           </div>
 
-          <!-- End Date + Target Return Time -->
-          <div class="bg-slate-950/60 border border-slate-800/80 rounded-lg p-3 space-y-2.5">
+          <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 space-y-2.5">
             <span class="block text-[11px] font-semibold text-indigo-400 uppercase tracking-wider">Return Schedule</span>
             <div class="grid grid-cols-2 gap-2">
               <div>
@@ -94,25 +131,58 @@
           </div>
         </div>
 
-        <div class="mt-4 pt-4 border-t border-slate-800/80 grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-4">
+        <!-- Transport Mode Visual Icon Cards + Searchable Vehicle Selector -->
+        <div class="pt-3 border-t border-slate-800/80 space-y-3.5">
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Travelers Count</label>
-            <input id="travelers" type="number" min="1" value="2"
-              class="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-teal-500" />
+            <label class="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2">Select Transport Mode</label>
+            <div id="transportModeCards" class="grid grid-cols-3 gap-2.5">
+              <button type="button" data-mode="Motorbike"
+                class="transport-card min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition bg-teal-950/80 border-teal-500 text-teal-300 shadow-sm">
+                <span class="text-xl sm:text-2xl leading-none">🏍️</span>
+                <span class="text-xs font-semibold">Motorbike</span>
+              </button>
+              <button type="button" data-mode="Car / Van"
+                class="transport-card min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200">
+                <span class="text-xl sm:text-2xl leading-none">🚗</span>
+                <span class="text-xs font-semibold">Car / Van</span>
+              </button>
+              <button type="button" data-mode="Public Transport"
+                class="transport-card min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200">
+                <span class="text-xl sm:text-2xl leading-none">🚌</span>
+                <span class="text-xs font-semibold text-center leading-tight">Public Transit</span>
+              </button>
+            </div>
           </div>
-          <div>
-            <label class="block text-xs text-slate-400 mb-1">Transport Mode</label>
-            <select id="transportMode"
-              class="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-teal-500">
-              <option value="Motorbike">Motorbike</option>
-              <option value="Car / Van">Car / Van</option>
-              <option value="Public Transport">Public Transport (Bus / Train)</option>
-            </select>
-          </div>
-          <div id="vehicleModelBox">
-            <label class="block text-xs text-slate-400 mb-1">Vehicle Model (Fuel & Tank)</label>
-            <input id="vehicleModel" type="text" placeholder="e.g. Bajaj Platina 125"
-              class="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500" />
+
+          <!-- Searchable Vehicle Model Box (Hidden for Public Transport) -->
+          <div id="vehicleModelBox" class="relative">
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-xs text-slate-400">Vehicle Model (Search list or type custom)</label>
+              <span class="text-[11px] text-indigo-400">Auto Tank & km/L</span>
+            </div>
+            <div class="relative">
+              <input id="vehicleSearchInput" type="text" autocomplete="off"
+                placeholder="Search e.g. Bajaj Platina 125, Wagon R, Aqua... or type manually"
+                class="w-full min-h-[44px] bg-slate-950 border border-slate-800 rounded-lg pl-3.5 pr-9 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500" />
+              <button id="clearVehicleBtn" type="button" title="Clear vehicle"
+                class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white text-sm px-1.5 py-0.5">
+                ✕
+              </button>
+            </div>
+
+            <!-- Searchable Vehicle Dropdown List -->
+            <div id="vehicleDropdown"
+              class="hidden absolute left-0 right-0 mt-1 bg-slate-950 border border-slate-700 rounded-xl shadow-2xl z-30 max-h-60 overflow-y-auto divide-y divide-slate-800/80">
+            </div>
+
+            <!-- Active Vehicle Spec Pill -->
+            <div id="selectedVehiclePill" class="hidden mt-2 bg-indigo-950/40 border border-indigo-500/30 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-indigo-400 font-bold" id="pillVehicleName">-</span>
+                <span class="text-slate-500" id="pillVehicleYear"></span>
+              </div>
+              <div class="flex items-center gap-2 text-[11px]" id="pillVehicleSpecs"></div>
+            </div>
           </div>
         </div>
       </section>
@@ -234,7 +304,7 @@
 
     </div>
 
-    <!-- Right 5 Columns (Desktop Sticky) / Full Width Card (Mobile) -->
+    <!-- Right 5 Columns -->
     <aside id="budgetSection" class="scroll-mt-20 lg:col-span-5 space-y-6">
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 lg:sticky lg:top-20">
         <div class="flex items-center justify-between mb-4">
@@ -248,8 +318,8 @@
             <span id="sumDest" class="font-medium text-white text-right truncate">-</span>
           </div>
           <div class="flex justify-between gap-2">
-            <span class="text-slate-400 shrink-0">Duration & Team:</span>
-            <span id="sumMeta" class="font-medium text-white text-right">3D / 2N • 2 Pax</span>
+            <span class="text-slate-400 shrink-0">Duration & Group:</span>
+            <span id="sumMeta" class="font-medium text-white text-right">3D / 2N • Couple (2 Pax)</span>
           </div>
           <div class="flex justify-between gap-2">
             <span class="text-slate-400 shrink-0">Time Window:</span>
@@ -370,7 +440,7 @@
 
   </main>
 
-  <!-- Mobile & Tablet Sticky Quick-Jump Bar (Hidden on Desktop lg+) -->
+  <!-- Mobile & Tablet Sticky Quick-Jump Bar -->
   <nav class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-3 py-2 shadow-2xl">
     <div class="max-w-xl mx-auto flex items-center justify-between gap-2">
       <div class="min-w-0">
