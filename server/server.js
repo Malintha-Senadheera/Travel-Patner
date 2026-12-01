@@ -118,14 +118,15 @@ app.get("/api/fuel-prices", async (req, res) => {
 // 1. Endpoint: AI Hidden Gems & Area Stay Suggestions
 app.post("/api/ai/suggestions", async (req, res) => {
   try {
-    const { destination, bucketList, days, tripType = "Couple", travelers = 2 } = req.body;
+    const { destination, startLocation, bucketList, days, tripType = "Couple", travelers = 2 } = req.body;
+    const startName = startLocation ? startLocation.name : "Not specified";
     const existingNames = bucketList.map((p) => p.name).join(", ") || "None yet";
 
     const prompt = `
-      You are a Sri Lankan travel co-pilot. A user is planning a ${days}-day ${tripType} trip (${travelers} travelers) to "${destination}".
-      They have already added these places: [${existingNames}].
+      You are a Sri Lankan travel co-pilot. A user is planning a ${days}-day ${tripType} trip (${travelers} travelers) starting from "${startName}" to "${destination}".
+      They have already added these destination stops: [${existingNames}].
       1. Suggest 3 worthwhile hidden gems or must-visit attractions along or near this route in Sri Lanka tailored for a ${tripType} trip that are NOT already in their list. Provide accurate approximate latitude and longitude coordinates in Sri Lanka.
-      2. Suggest 3 real or typical budget-to-midrange accommodations (villas, cabanas, or hotels) near this area suited for ${travelers} people (${tripType} trip) with realistic Sri Lankan LKR per-night rates and booking tips.
+      2. Suggest 3 real or typical budget-to-midrange accommodations (villas, cabanas, or hotels) near "${destination}" suited for ${travelers} people (${tripType} trip) with realistic Sri Lankan LKR per-night rates and booking tips.
     `;
 
     const response = await generateWithFallback({
@@ -180,7 +181,12 @@ app.post("/api/ai/suggestions", async (req, res) => {
 app.post("/api/ai/budget", async (req, res) => {
   try {
     const trip = req.body;
-    const stopsList = trip.bucketList.map((p) => p.name).join(" -> ");
+    const allPoints = trip.routePoints && trip.routePoints.length > 0
+      ? trip.routePoints
+      : [...(trip.startLocation ? [trip.startLocation] : []), ...(trip.bucketList || [])];
+
+    const stopsList = allPoints.map((p) => p.name).join(" -> ");
+    const destinationStopsOnly = (trip.bucketList || []).map((p) => p.name).join(", ") || stopsList;
     const isPrivateVehicle = trip.transportMode === "Motorbike" || trip.transportMode === "Car / Van";
     const knownSpecs = trip.vehicleSpecs && trip.vehicleSpecs.isKnown ? trip.vehicleSpecs : null;
 
@@ -188,26 +194,28 @@ app.post("/api/ai/budget", async (req, res) => {
 
     const prompt = `
       Provide exact, realistic Sri Lankan travel cost parameters for this trip. Be consistent and standard:
+      - Starting Point: ${trip.startLocation ? trip.startLocation.name : allPoints[0]?.name || "Sri Lanka"}
       - Destination: ${trip.destination}
       - Trip Group Type: ${trip.tripType || "Couple"} (${trip.travelers} people)
       - Duration: ${trip.days} days
       - Transport Mode: ${trip.transportMode}
       - Vehicle Model: ${trip.vehicleModel || "Standard Motorbike"}
       - Total Route Distance: ${trip.totalDistanceKm} km
-      - Route Stops: ${stopsList}
+      - Full Route: ${stopsList}
+      - Destination Stops for Activity Tickets: ${destinationStopsOnly}
       ${liveFuel ? `- Current Live CEYPETCO Fuel Prices in Sri Lanka (LKR/Liter): Petrol 92 Octane = ${liveFuel.petrol92}, Petrol 95 Octane = ${liveFuel.petrol95}, Auto Diesel = ${liveFuel.autoDiesel}, Super Diesel = ${liveFuel.superDiesel}` : ""}
 
       Instructions:
       1. Vehicle Specs (if Motorbike or Car/Van):
-         - fuelEconomyKmPerL: standard real-world Sri Lankan km/L for "${trip.vehicleModel || trip.transportMode}" (e.g., Bajaj Platina 125 = 62, Bajaj CT 100 = 66, Yamaha FZ = 45, Car = 14). If Public Transport, set to 0.
-         - tankCapacityLiters: factory fuel tank capacity in liters for "${trip.vehicleModel || trip.transportMode}" (e.g., Bajaj Platina 125 = 11, Bajaj CT 100 = 10.5, Car = 40). If Public Transport, set to 0.
+         - fuelEconomyKmPerL: standard real-world Sri Lankan km/L for "${trip.vehicleModel || trip.transportMode}". If Public Transport, set to 0.
+         - tankCapacityLiters: factory fuel tank capacity in liters for "${trip.vehicleModel || trip.transportMode}". If Public Transport, set to 0.
          - fuelGrade: choose ONE from ["PETROL_92", "PETROL_95", "AUTO_DIESEL", "SUPER_DIESEL", "NONE"] appropriate for "${trip.vehicleModel || trip.transportMode}".
       2. publicTransportTotalLKR: ONLY if Transport Mode is "Public Transport", estimate total bus/train/tuk-tuk fares in LKR for ${trip.travelers} people across ${trip.totalDistanceKm} km. Otherwise set to 0.
       3. mainMealPerPersonPerDayLKR: realistic Sri Lankan local breakfast, lunch, and dinner cost per person per day (typically 1100 to 1400 LKR).
       4. snacksAndSupermarketPerPersonPerDayLKR: bottled water, cool drinks, tea/ice cream, and supermarket snacks per person per day (typically 400 to 550 LKR).
-      5. ticketsTotalLKR: total local citizen entry fees/activities for ${trip.travelers} people across [${stopsList}] (0 if free beaches/temples).
+      5. ticketsTotalLKR: total local citizen entry fees/activities for ${trip.travelers} people across [${destinationStopsOnly}] (0 if free beaches/temples).
       6. miscAndPharmacyPerTripLKR: small essentials like pain balm, personal hygiene, or minor misc items for the trip (typically 600 to 1000 LKR).
-      7. tips: 3 concise practical tips tailored for a ${trip.tripType || "Couple"} trip on this route (mentioning fuel range/refuel stops if on a bike).
+      7. tips: 3 concise practical tips tailored for a ${trip.tripType || "Couple"} trip starting from ${trip.startLocation ? trip.startLocation.name : "start"} (mentioning fuel range/refuel stops if on a bike).
     `;
 
     const response = await generateWithFallback({
@@ -248,7 +256,6 @@ app.post("/api/ai/budget", async (req, res) => {
 
     const rates = JSON.parse(response.text);
 
-    // Prefer verified database vehicle specs when selected; fallback to AI specs for custom/manual vehicles
     const effectiveKmPerL = knownSpecs ? knownSpecs.fuelEconomyKmPerL : rates.fuelEconomyKmPerL;
     const effectiveTankCap = knownSpecs ? knownSpecs.tankCapacityLiters : (rates.tankCapacityLiters > 0 ? rates.tankCapacityLiters : 11);
     const effectiveFuelGrade = knownSpecs ? knownSpecs.fuelGrade : rates.fuelGrade;
@@ -337,15 +344,21 @@ app.post("/api/ai/budget", async (req, res) => {
   }
 });
 
-// 3. Endpoint: AI Day-by-Day Timeline Anchored to Departure & Return Times
+// 3. Endpoint: AI Day-by-Day Timeline Anchored to Starting Point, Departure & Return Times
 app.post("/api/ai/timeline", async (req, res) => {
   try {
     const trip = req.body;
     const depTime = trip.departureTimeFormatted || trip.departureTime || "6:00 AM";
     const retTime = trip.returnTimeFormatted || trip.returnTime || "8:00 PM";
 
-    const formattedStops = trip.bucketList
-      .map((p, i) => `${i === 0 ? "[START]" : `[STOP ${i}]`} ${p.name} (lat: ${p.lat}, lng: ${p.lng})`)
+    const allPoints = trip.routePoints && trip.routePoints.length > 0
+      ? trip.routePoints
+      : [...(trip.startLocation ? [trip.startLocation] : []), ...(trip.bucketList || [])];
+
+    const startPointName = allPoints[0]?.name || "Starting Location";
+
+    const formattedStops = allPoints
+      .map((p, i) => `${i === 0 ? "[START LOCATION]" : `[STOP ${i}]`} ${p.name} (lat: ${p.lat}, lng: ${p.lng})`)
       .join("\n");
 
     const prompt = `
@@ -353,18 +366,19 @@ app.post("/api/ai/timeline", async (req, res) => {
       - Trip Name: ${trip.tripName || trip.destination}
       - Group Vibe & Size: ${trip.tripType || "Couple"} trip (${trip.travelers} people)
       - Duration: ${trip.days} Days / ${trip.nights} Nights
+      - Starting Location: ${startPointName}
       - Start Date & Exact Departure Time: ${trip.startDate} at ${depTime}
       - End Date & Target Return Arrival Time: ${trip.endDate} by ${retTime}
       - Transport: ${trip.transportMode} (${trip.vehicleModel || "Standard"})
-      - Round Trip (Return to Start): ${trip.roundTrip ? "Yes" : "No"}
+      - Round Trip (Return to Starting Location): ${trip.roundTrip ? "Yes" : "No"}
       - Accommodation: ${trip.accommodation.name || trip.accommodation.type} (${trip.accommodation.type})
-      - User's Selected Route & Bucket List (with exact coordinates):
+      - User's Starting Location & Bucket List Stops (with exact coordinates):
       ${formattedStops}
 
       Strict Timing & Scheduling Rules:
-      1. Day 1 MUST begin at the exact user-specified Departure Time (${depTime}) from "${trip.bucketList[0]?.name}". Do NOT schedule any events earlier than ${depTime} on Day 1.
-      2. Final Day (Day ${trip.days}) MUST conclude at or before the user's Target Return Time (${retTime}). If Round Trip is Yes, schedule the return arrival back at "${trip.bucketList[0]?.name}" at ${retTime}.
-      3. Include ALL stops from the user's bucket list in logical route order, preserving their exact lat and lng coordinates.
+      1. Day 1 MUST begin at the exact user-specified Departure Time (${depTime}) from "${startPointName}". Do NOT schedule any events earlier than ${depTime} on Day 1.
+      2. Final Day (Day ${trip.days}) MUST conclude at or before the user's Target Return Time (${retTime}). If Round Trip is Yes, schedule the return arrival back at "${startPointName}" at ${retTime}.
+      3. Include ALL bucket list stops in logical route order, preserving their exact lat and lng coordinates.
       4. Schedule realistic Sri Lankan travel durations, meal/fuel breaks, and check-in at "${trip.accommodation.name || "Accommodation"}" if nights > 0.
       5. Keep descriptions concise, practical, and suited for a ${trip.tripType || "Couple"} trip.
     `;

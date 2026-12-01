@@ -1,12 +1,12 @@
 // 👇 OYAGE CARTO API KEY EKA PAHALA QUOTES ATHULATA PASTE KARANNA
 const CARTO_API_KEY = "cb1_5i34_1_ff5136eb4d890c16a8dc146d";
 const API_BASE = "/api/ai";
+const HOME_STORAGE_KEY = "lankavoyage_saved_home_v1";
 
 // ==========================================
-// Sri Lankan Vehicle Database (Model, Year, Tank, km/L)
+// Sri Lankan Vehicle Database
 // ==========================================
 const SRI_LANKA_VEHICLES = [
-  // Motorbikes & Scooters
   { model: "Bajaj Platina 125", type: "Motorbike", year: "2012–2024", tankLiters: 11.0, kmPerL: 62, fuelGrade: "PETROL_92" },
   { model: "Bajaj Platina 100", type: "Motorbike", year: "2010–2024", tankLiters: 11.5, kmPerL: 68, fuelGrade: "PETROL_92" },
   { model: "Bajaj CT 100", type: "Motorbike", year: "2008–2024", tankLiters: 10.5, kmPerL: 66, fuelGrade: "PETROL_92" },
@@ -27,7 +27,6 @@ const SRI_LANKA_VEHICLES = [
   { model: "KTM 250 Duke", type: "Motorbike", year: "2017–2025", tankLiters: 13.4, kmPerL: 32, fuelGrade: "PETROL_95" },
   { model: "Suzuki GN 125", type: "Motorbike", year: "2005–2020", tankLiters: 10.3, kmPerL: 46, fuelGrade: "PETROL_92" },
 
-  // Cars & Vans
   { model: "Suzuki Alto 800", type: "Car / Van", year: "2010–2020", tankLiters: 35.0, kmPerL: 18, fuelGrade: "PETROL_92" },
   { model: "Suzuki Wagon R (Hybrid)", type: "Car / Van", year: "2014–2023", tankLiters: 27.0, kmPerL: 20, fuelGrade: "PETROL_92" },
   { model: "Suzuki Spacia", type: "Car / Van", year: "2015–2023", tankLiters: 27.0, kmPerL: 19, fuelGrade: "PETROL_92" },
@@ -47,7 +46,7 @@ const SRI_LANKA_VEHICLES = [
 const tripState = {
   tripName: "",
   destination: "",
-  tripType: "Couple", // Solo | Couple | Family | Friends
+  tripType: "Couple",
   travelers: 2,
   startDate: "",
   departureTime: "06:00",
@@ -55,12 +54,13 @@ const tripState = {
   returnTime: "20:00",
   days: 3,
   nights: 2,
-  transportMode: "Motorbike", // Motorbike | Car / Van | Public Transport
+  transportMode: "Motorbike",
   vehicleModel: "",
-  vehicleSpecs: null, // { isKnown, year, tankCapacityLiters, fuelEconomyKmPerL, fuelGrade }
+  vehicleSpecs: null,
   roundTrip: true,
   totalDistanceKm: 0,
-  bucketList: [], // [{ name, lat, lng }]
+  startLocation: null, // { name, lat, lng, isHome: boolean }
+  bucketList: [], // Destination stops only: [{ name, lat, lng }]
   accommodation: {
     type: "Paid",
     name: "",
@@ -68,6 +68,8 @@ const tripState = {
     contact: ""
   }
 };
+
+let mapClickMode = "stop"; // "stop" | "customStart"
 
 // Initialize Leaflet Map
 const map = L.map("tripMap").setView([7.8731, 80.7718], 7);
@@ -83,12 +85,13 @@ window.addEventListener("resize", () => {
 let markersLayer = L.layerGroup().addTo(map);
 let routeLine = null;
 
-// DOM Elements
-const placeSearchInput = document.getElementById("placeSearchInput");
-const searchPlaceBtn = document.getElementById("searchPlaceBtn");
-const searchResultsEl = document.getElementById("searchResults");
-const bucketListEl = document.getElementById("bucketList");
-const emptyBucketMsg = document.getElementById("emptyBucketMsg");
+// Custom Distinct Start Marker Icon
+const startPinIcon = L.divIcon({
+  className: "",
+  html: `<div style="background:#4f46e5;color:#fff;border:2px solid #a5b4fc;border-radius:9999px;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;box-shadow:0 4px 12px rgba(79,70,229,0.6);">🚦</div>`,
+  iconSize: [28, 28],
+  iconAnchor: [14, 14]
+});
 
 function formatTime12Hour(time24) {
   if (!time24) return "-";
@@ -99,8 +102,20 @@ function formatTime12Hour(time24) {
   return `${h}:${mStr} ${ampm}`;
 }
 
+function getAllRoutePoints() {
+  const points = [];
+  if (tripState.startLocation) {
+    points.push(tripState.startLocation);
+  }
+  tripState.bucketList.forEach((stop) => points.push(stop));
+  return points;
+}
+
 function updateSummary() {
   document.getElementById("headerTripTitle").textContent = tripState.tripName || "Untitled Trip";
+  document.getElementById("sumStartPoint").textContent = tripState.startLocation
+    ? `${tripState.startLocation.isHome ? "🏠 " : "🚩 "}${tripState.startLocation.name}`
+    : "Not set";
   document.getElementById("sumDest").textContent = tripState.destination || "-";
   document.getElementById("sumMeta").textContent =
     `${tripState.days}D / ${tripState.nights}N • ${tripState.tripType} (${tripState.travelers} Pax)`;
@@ -122,7 +137,217 @@ function updateSummary() {
 }
 
 // ==========================================
-// Trip Group Type Pills (Solo / Couple / Family / Friends)
+// Starting Location Management (Home GPS + Custom Start)
+// ==========================================
+const startModeHomeBtn = document.getElementById("startModeHomeBtn");
+const startModeCustomBtn = document.getElementById("startModeCustomBtn");
+const homeStartPanel = document.getElementById("homeStartPanel");
+const customStartPanel = document.getElementById("customStartPanel");
+const activeStartNameEl = document.getElementById("activeStartName");
+const startBadgeTagEl = document.getElementById("startBadgeTag");
+const activeStartMapLink = document.getElementById("activeStartMapLink");
+const clearStartBtn = document.getElementById("clearStartBtn");
+const mapClickHint = document.getElementById("mapClickHint");
+
+function setMapClickMode(mode) {
+  mapClickMode = mode;
+  if (mode === "customStart") {
+    mapClickHint.innerHTML = `📌 <strong class="text-indigo-400">Custom Start Mode:</strong> Tap anywhere on the map to set your starting point.`;
+  } else {
+    mapClickHint.innerHTML = `Tap map to drop a <strong class="text-teal-400">Destination Stop</strong> pin.`;
+  }
+}
+
+function renderStartLocationUI() {
+  if (tripState.startLocation) {
+    const loc = tripState.startLocation;
+    startBadgeTagEl.textContent = loc.isHome ? "🏠 HOME START" : "🚩 CUSTOM START";
+    startBadgeTagEl.className = loc.isHome
+      ? "px-2 py-0.5 rounded text-[10px] font-bold bg-teal-950 text-teal-300 border border-teal-500/30 shrink-0"
+      : "px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-950 text-indigo-300 border border-indigo-500/30 shrink-0";
+    activeStartNameEl.textContent = `${loc.name} (${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)})`;
+    activeStartNameEl.className = "text-white font-medium truncate";
+    activeStartMapLink.href = `https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lng}`;
+    activeStartMapLink.classList.remove("hidden");
+    clearStartBtn.classList.remove("hidden");
+  } else {
+    startBadgeTagEl.textContent = "START";
+    startBadgeTagEl.className = "px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-400 border border-slate-700 shrink-0";
+    activeStartNameEl.textContent = "No starting location set yet";
+    activeStartNameEl.className = "text-slate-400 truncate";
+    activeStartMapLink.classList.add("hidden");
+    clearStartBtn.classList.add("hidden");
+  }
+  updateMapAndRoute();
+}
+
+function setStartLocation(name, lat, lng, isHome = false) {
+  tripState.startLocation = {
+    name,
+    lat: Number(lat),
+    lng: Number(lng),
+    isHome
+  };
+
+  if (isHome) {
+    try {
+      localStorage.setItem(HOME_STORAGE_KEY, JSON.stringify({ name, lat: Number(lat), lng: Number(lng) }));
+    } catch (e) {
+      console.warn("Could not save home to localStorage", e);
+    }
+  }
+
+  setMapClickMode("stop");
+  renderStartLocationUI();
+}
+
+function loadSavedHomeLocation() {
+  try {
+    const raw = localStorage.getItem(HOME_STORAGE_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (saved && saved.name && saved.lat && saved.lng) {
+        tripState.startLocation = { ...saved, isHome: true };
+      }
+    }
+  } catch (e) {
+    console.warn("Failed to load saved home", e);
+  }
+  renderStartLocationUI();
+}
+
+// Switch between Home Start Tab & Custom Start Tab
+startModeHomeBtn.addEventListener("click", () => {
+  startModeHomeBtn.className = "flex-1 sm:flex-initial px-3 py-1.5 rounded-md bg-indigo-600 text-white font-medium transition";
+  startModeCustomBtn.className = "flex-1 sm:flex-initial px-3 py-1.5 rounded-md text-slate-400 hover:text-white transition";
+  homeStartPanel.classList.remove("hidden");
+  customStartPanel.classList.add("hidden");
+  setMapClickMode("stop");
+  loadSavedHomeLocation();
+});
+
+startModeCustomBtn.addEventListener("click", () => {
+  startModeCustomBtn.className = "flex-1 sm:flex-initial px-3 py-1.5 rounded-md bg-indigo-600 text-white font-medium transition";
+  startModeHomeBtn.className = "flex-1 sm:flex-initial px-3 py-1.5 rounded-md text-slate-400 hover:text-white transition";
+  customStartPanel.classList.remove("hidden");
+  homeStartPanel.classList.add("hidden");
+});
+
+clearStartBtn.addEventListener("click", () => {
+  tripState.startLocation = null;
+  renderStartLocationUI();
+});
+
+// GPS Current Location Button
+const useGpsHomeBtn = document.getElementById("useGpsHomeBtn");
+useGpsHomeBtn.addEventListener("click", () => {
+  if (!navigator.geolocation) {
+    alert("Your browser/device does not support GPS location. Use the search box next to it to set Home.");
+    return;
+  }
+
+  useGpsHomeBtn.disabled = true;
+  useGpsHomeBtn.innerHTML = `<span>⏳ Getting GPS...</span>`;
+
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      let placeName = `My Home (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+
+      try {
+        const revUrl = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`;
+        const res = await fetch(revUrl);
+        const data = await res.json();
+        if (data && data.address) {
+          const area = data.address.village || data.address.suburb || data.address.town || data.address.city || data.address.county;
+          const district = data.address.state_district || data.address.state;
+          if (area) {
+            placeName = district && area !== district ? `${area}, ${district}` : area;
+          }
+        }
+      } catch (err) {
+        console.warn("Reverse geocode fallback to GPS coords:", err);
+      }
+
+      setStartLocation(placeName, lat, lng, true);
+      useGpsHomeBtn.disabled = false;
+      useGpsHomeBtn.innerHTML = `<span>📡 Use Current GPS Location</span>`;
+    },
+    (err) => {
+      useGpsHomeBtn.disabled = false;
+      useGpsHomeBtn.innerHTML = `<span>📡 Use Current GPS Location</span>`;
+      alert("GPS access denied or unavailable (" + err.message + "). Please enable Location permission or search your town manually.");
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+  );
+});
+
+// Helper: Location Search for Home or Custom Start
+async function searchLocationDropdown(inputEl, resultsContainerEl, isHomeSave) {
+  const query = inputEl.value.trim();
+  if (!query) return;
+
+  resultsContainerEl.classList.remove("hidden");
+  resultsContainerEl.innerHTML = `<div class="p-2.5 text-xs text-slate-400">Searching Sri Lanka...</div>`;
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=lk&limit=5&q=${encodeURIComponent(query)}`;
+    const res = await fetch(url);
+    const results = await res.json();
+
+    if (results.length === 0) {
+      resultsContainerEl.innerHTML = `<div class="p-2.5 text-xs text-slate-400">No match found. Try a nearby town.</div>`;
+      return;
+    }
+
+    resultsContainerEl.innerHTML = "";
+    results.forEach((item) => {
+      const shortName = item.display_name.split(",").slice(0, 2).join(", ");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "w-full text-left px-3 py-2 text-xs hover:bg-slate-900 transition flex flex-col gap-0.5";
+      btn.innerHTML = `
+        <span class="font-medium text-white">${shortName}</span>
+        <span class="text-[11px] text-slate-500 truncate">${item.display_name}</span>
+      `;
+      btn.onclick = () => {
+        setStartLocation(shortName, item.lat, item.lon, isHomeSave);
+        resultsContainerEl.classList.add("hidden");
+        inputEl.value = "";
+      };
+      resultsContainerEl.appendChild(btn);
+    });
+  } catch (err) {
+    resultsContainerEl.innerHTML = `<div class="p-2.5 text-xs text-rose-400">Search error.</div>`;
+  }
+}
+
+const homeSearchInput = document.getElementById("homeSearchInput");
+const saveHomeSearchBtn = document.getElementById("saveHomeSearchBtn");
+const homeSearchResults = document.getElementById("homeSearchResults");
+
+saveHomeSearchBtn.addEventListener("click", () => searchLocationDropdown(homeSearchInput, homeSearchResults, true));
+homeSearchInput.addEventListener("keypress", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); searchLocationDropdown(homeSearchInput, homeSearchResults, true); }
+});
+
+const customStartInput = document.getElementById("customStartInput");
+const searchCustomStartBtn = document.getElementById("searchCustomStartBtn");
+const customStartResults = document.getElementById("customStartResults");
+
+searchCustomStartBtn.addEventListener("click", () => searchLocationDropdown(customStartInput, customStartResults, false));
+customStartInput.addEventListener("keypress", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); searchLocationDropdown(customStartInput, customStartResults, false); }
+});
+
+document.getElementById("pickStartOnMapBtn").addEventListener("click", () => {
+  setMapClickMode("customStart");
+  document.getElementById("tripMap").scrollIntoView({ behavior: "smooth", block: "center" });
+});
+
+// ==========================================
+// Trip Group Type Pills
 // ==========================================
 const tripTypeBtns = document.querySelectorAll(".trip-type-btn");
 const travelersInput = document.getElementById("travelers");
@@ -189,7 +414,6 @@ function renderVehicleDropdown(query = "") {
     vehicleDropdown.appendChild(item);
   });
 
-  // Always offer manual custom vehicle option when user types something
   if (q.length > 0) {
     const customBtn = document.createElement("button");
     customBtn.type = "button";
@@ -235,7 +459,7 @@ function selectKnownVehicle(v) {
 
 function selectCustomVehicle(customName) {
   tripState.vehicleModel = customName;
-  tripState.vehicleSpecs = null; // AI will auto-detect specs on backend
+  tripState.vehicleSpecs = null;
 
   vehicleSearchInput.value = customName;
   clearVehicleBtn.classList.remove("hidden");
@@ -269,7 +493,6 @@ vehicleSearchInput.addEventListener("input", (e) => {
   const val = e.target.value;
   clearVehicleBtn.classList.toggle("hidden", val.length === 0);
 
-  // Check if exact match exists in DB
   const exactMatch = SRI_LANKA_VEHICLES.find(
     (v) => v.type === tripState.transportMode && v.model.toLowerCase() === val.trim().toLowerCase()
   );
@@ -335,8 +558,14 @@ transportCards.forEach((card) => {
 });
 
 // ==========================================
-// Map, Routing & Bucket List
+// Map, Routing & Destination Bucket List
 // ==========================================
+const placeSearchInput = document.getElementById("placeSearchInput");
+const searchPlaceBtn = document.getElementById("searchPlaceBtn");
+const searchResultsEl = document.getElementById("searchResults");
+const bucketListEl = document.getElementById("bucketList");
+const emptyBucketMsg = document.getElementById("emptyBucketMsg");
+
 async function updateMapAndRoute() {
   markersLayer.clearLayers();
   if (routeLine) {
@@ -344,28 +573,37 @@ async function updateMapAndRoute() {
     routeLine = null;
   }
 
+  // 1. Plot Starting Location Marker if set
+  if (tripState.startLocation) {
+    const s = tripState.startLocation;
+    const startMarker = L.marker([s.lat, s.lng], { icon: startPinIcon }).addTo(markersLayer);
+    startMarker.bindPopup(`<b>${s.isHome ? "🏠 Home Start" : "🚦 Start"}: ${s.name}</b>`);
+  }
+
+  // 2. Plot Destination Stops (#1, #2, #3...)
   tripState.bucketList.forEach((place, idx) => {
     const marker = L.marker([place.lat, place.lng]).addTo(markersLayer);
-    const label = idx === 0 ? `Start: ${place.name}` : `Stop ${idx}: ${place.name}`;
-    marker.bindPopup(`<b>${label}</b>`);
+    marker.bindPopup(`<b>Stop #${idx + 1}: ${place.name}</b>`);
   });
 
-  if (tripState.bucketList.length === 0) {
+  const allPoints = getAllRoutePoints();
+
+  if (allPoints.length === 0) {
     tripState.totalDistanceKm = 0;
     updateSummary();
     return;
   }
 
-  if (tripState.bucketList.length === 1) {
-    map.setView([tripState.bucketList[0].lat, tripState.bucketList[0].lng], 11);
+  if (allPoints.length === 1) {
+    map.setView([allPoints[0].lat, allPoints[0].lng], 11);
     tripState.totalDistanceKm = 0;
     updateSummary();
     return;
   }
 
-  const waypoints = [...tripState.bucketList];
+  const waypoints = [...allPoints];
   if (tripState.roundTrip) {
-    waypoints.push(tripState.bucketList[0]);
+    waypoints.push(allPoints[0]);
   }
 
   const coordString = waypoints.map(p => `${p.lng},${p.lat}`).join(";");
@@ -394,20 +632,23 @@ function renderBucketList() {
   emptyBucketMsg.style.display = tripState.bucketList.length === 0 ? "block" : "none";
 
   tripState.bucketList.forEach((place, index) => {
-    const isStart = index === 0;
     const pinUrl = `https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}`;
     const li = document.createElement("li");
     li.className = "flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 bg-slate-950 border border-slate-800 px-3 sm:px-3.5 py-2.5 rounded-lg text-xs sm:text-sm";
     li.innerHTML = `
       <div class="flex items-center gap-2 min-w-0 flex-1">
-        <span class="px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-bold shrink-0 ${isStart ? "bg-indigo-950 text-indigo-300 border border-indigo-500/30" : "bg-teal-950 text-teal-400 border border-teal-500/30"}">
-          ${isStart ? "START" : `#${index}`}
+        <span class="px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-bold shrink-0 bg-teal-950 text-teal-400 border border-teal-500/30">
+          STOP #${index + 1}
         </span>
         <span class="text-slate-200 truncate">${place.name}</span>
       </div>
-      <div class="flex items-center gap-3 shrink-0 ml-auto">
+      <div class="flex items-center gap-2 sm:gap-2.5 shrink-0 ml-auto">
+        <button type="button" onclick="movePlace(${index}, -1)" ${index === 0 ? "disabled" : ""}
+          title="Move Up" class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-xs text-slate-300 disabled:opacity-30 hover:border-slate-600">↑</button>
+        <button type="button" onclick="movePlace(${index}, 1)" ${index === tripState.bucketList.length - 1 ? "disabled" : ""}
+          title="Move Down" class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-xs text-slate-300 disabled:opacity-30 hover:border-slate-600">↓</button>
         <a href="${pinUrl}" target="_blank" rel="noopener noreferrer" class="text-xs text-teal-400 hover:underline py-1">Map ↗</a>
-        <button onclick="removePlace(${index})" class="text-xs text-slate-400 hover:text-rose-400 transition py-1">Remove</button>
+        <button type="button" onclick="removePlace(${index})" class="text-xs text-slate-400 hover:text-rose-400 transition py-1">Remove</button>
       </div>
     `;
     bucketListEl.appendChild(li);
@@ -425,6 +666,15 @@ window.addPlaceToState = function(name, lat, lng) {
 
 window.removePlace = function(index) {
   tripState.bucketList.splice(index, 1);
+  renderBucketList();
+};
+
+window.movePlace = function(index, direction) {
+  const newIndex = index + direction;
+  if (newIndex < 0 || newIndex >= tripState.bucketList.length) return;
+  const temp = tripState.bucketList[index];
+  tripState.bucketList[index] = tripState.bucketList[newIndex];
+  tripState.bucketList[newIndex] = temp;
   renderBucketList();
 };
 
@@ -470,11 +720,21 @@ placeSearchInput.addEventListener("keypress", (e) => {
 
 map.on("click", (e) => {
   const { lat, lng } = e.latlng;
-  const customName = prompt("Enter a name for this pinned location:", `Pinned Spot (${lat.toFixed(3)}, ${lng.toFixed(3)})`);
-  if (customName && customName.trim()) {
-    addPlaceToState(customName.trim(), lat, lng);
+  if (mapClickMode === "customStart") {
+    const customName = prompt("Enter a name for this Custom Starting Location:", `Start (${lat.toFixed(3)}, ${lng.toFixed(3)})`);
+    if (customName && customName.trim()) {
+      setStartLocation(customName.trim(), lat, lng, false);
+    }
+  } else {
+    const customName = prompt("Enter a name for this Destination Stop:", `Pinned Spot (${lat.toFixed(3)}, ${lng.toFixed(3)})`);
+    if (customName && customName.trim()) {
+      addPlaceToState(customName.trim(), lat, lng);
+    }
   }
 });
+
+// Load saved Home location on startup
+loadSavedHomeLocation();
 
 // ==========================================
 // Date Range & Departure/Return Times
@@ -546,7 +806,7 @@ initDefaultDates();
 // ==========================================
 const discoverAiBtn = document.getElementById("discoverAiBtn");
 discoverAiBtn.addEventListener("click", async () => {
-  const dest = tripState.destination || (tripState.bucketList[1]?.name) || "Sri Lanka";
+  const dest = tripState.destination || (tripState.bucketList[0]?.name) || "Sri Lanka";
   discoverAiBtn.disabled = true;
   discoverAiBtn.textContent = "Thinking...";
 
@@ -556,6 +816,7 @@ discoverAiBtn.addEventListener("click", async () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         destination: dest,
+        startLocation: tripState.startLocation,
         bucketList: tripState.bucketList,
         days: tripState.days,
         tripType: tripState.tripType,
@@ -628,8 +889,9 @@ window.applySuggestedStay = function(name, totalPrice) {
 // ==========================================
 const calcBtn = document.getElementById("calculateBudgetBtn");
 calcBtn.addEventListener("click", async () => {
-  if (tripState.bucketList.length < 2) {
-    alert("Please add at least a Start Point and 1 Destination on the map first so AI can calculate distance & fuel!");
+  const allPoints = getAllRoutePoints();
+  if (allPoints.length < 2) {
+    alert("Please set a Starting Location (Home or Custom) and add at least 1 Destination Stop first!");
     return;
   }
 
@@ -640,7 +902,10 @@ calcBtn.addEventListener("click", async () => {
     const res = await fetch(`${API_BASE}/budget`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(tripState)
+      body: JSON.stringify({
+        ...tripState,
+        routePoints: allPoints
+      })
     });
 
     const data = await res.json();
@@ -729,8 +994,9 @@ function getTagBadgeClasses(tag) {
 }
 
 timelineBtn.addEventListener("click", async () => {
-  if (tripState.bucketList.length < 2) {
-    alert("Please add at least a Start Point and 1 Destination on the map first!");
+  const allPoints = getAllRoutePoints();
+  if (allPoints.length < 2) {
+    alert("Please set a Starting Location (Home or Custom) and add at least 1 Destination Stop first!");
     return;
   }
 
@@ -743,6 +1009,7 @@ timelineBtn.addEventListener("click", async () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...tripState,
+        routePoints: allPoints,
         departureTimeFormatted: formatTime12Hour(tripState.departureTime),
         returnTimeFormatted: formatTime12Hour(tripState.returnTime)
       })
@@ -751,9 +1018,9 @@ timelineBtn.addEventListener("click", async () => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Server error");
 
-    const waypoints = [...tripState.bucketList];
+    const waypoints = [...allPoints];
     if (tripState.roundTrip) {
-      waypoints.push(tripState.bucketList[0]);
+      waypoints.push(allPoints[0]);
     }
     const dirCoords = waypoints.map(p => `${p.lat},${p.lng}`).join("/");
     openFullGoogleMapsLink.href = `https://www.google.com/maps/dir/${dirCoords}`;
