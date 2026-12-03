@@ -55,7 +55,7 @@
           </div>
           <div>
             <label class="block text-xs text-slate-400 mb-1">Main Destination</label>
-            <input id="destination" type="text" placeholder="e.g. Hambantota & Kataragama"
+            <input id="destination" type="text" placeholder="e.g. Hambantota"
               class="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-teal-500" />
           </div>
         </div>
@@ -154,7 +154,6 @@
             </div>
           </div>
 
-          <!-- Searchable Vehicle Model Box -->
           <div id="vehicleModelBox" class="relative">
             <div class="flex items-center justify-between mb-1">
               <label class="block text-xs text-slate-400">Vehicle Model (Search list or type custom)</label>
@@ -216,7 +215,7 @@
             </div>
           </div>
 
-          <!-- Panel A: Home Location (GPS + Saved Home) -->
+          <!-- Panel A: Home Location -->
           <div id="homeStartPanel" class="space-y-2.5">
             <div class="flex flex-col sm:flex-row gap-2">
               <button type="button" id="useGpsHomeBtn"
@@ -238,7 +237,7 @@
             <p class="text-[11px] text-slate-400">Your Home location is saved automatically on this device for future trips.</p>
           </div>
 
-          <!-- Panel B: Custom Start Point (Not starting from Home) -->
+          <!-- Panel B: Custom Start Point -->
           <div id="customStartPanel" class="hidden space-y-2.5">
             <div class="relative">
               <div class="flex gap-2">
@@ -303,25 +302,67 @@
         <!-- Added Destination Stops List -->
         <div>
           <ul id="bucketList" class="space-y-2"></ul>
-          <p id="emptyBucketMsg" class="text-xs text-slate-500 italic">No destination stops added yet. Search places above or tap on the map.</p>
+          <p id="emptyBucketMsg" class="text-xs text-slate-500 italic">No destination stops added yet. Search places above or use AI Area Explorer below.</p>
         </div>
 
-        <!-- AI Co-Pilot Discovery Box -->
-        <div class="pt-4 border-t border-slate-800">
-          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <span class="text-xs font-semibold text-indigo-400 uppercase tracking-wider">✨ AI Co-Pilot Suggestions</span>
+        <!-- AI Co-Pilot Area Places Explorer (100% Places + Category Tabs + Zero Repeats) -->
+        <div class="pt-4 border-t border-slate-800 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <span class="text-xs font-semibold text-indigo-400 uppercase tracking-wider flex items-center gap-1.5">
+                <span>✨ AI Co-Pilot Area Explorer</span>
+              </span>
+              <p class="text-[11px] text-slate-400 mt-0.5">Discover all travelable places around your destination by category—never repeats added spots.</p>
+            </div>
             <button id="discoverAiBtn" type="button"
-              class="w-full sm:w-auto min-h-[38px] text-xs bg-indigo-950 hover:bg-indigo-900 active:bg-indigo-800 text-indigo-300 border border-indigo-500/40 px-3.5 py-2 rounded-lg transition font-medium">
-              Find Nearby Gems & Stays
+              class="w-full sm:w-auto min-h-[40px] text-xs bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white px-4 py-2 rounded-lg transition font-semibold shadow-md shadow-indigo-950/50 shrink-0">
+              ✨ Discover All Area Spots
             </button>
           </div>
-          <div id="aiGemsContainer" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5"></div>
+
+          <!-- Category Filter Tabs (Hidden until places load) -->
+          <div id="aiCategoryTabsWrapper" class="hidden space-y-3">
+            <div id="aiCategoryTabs" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+              <button type="button" data-cat="All"
+                class="ai-cat-tab px-3 py-1.5 rounded-lg text-xs font-semibold border transition shrink-0 bg-indigo-600 border-indigo-500 text-white">
+                🌐 All <span class="ml-1 opacity-80" id="countCatAll">0</span>
+              </button>
+              <button type="button" data-cat="Natural"
+                class="ai-cat-tab px-3 py-1.5 rounded-lg text-xs font-medium border transition shrink-0 bg-slate-950 border-slate-800 text-slate-400 hover:text-white">
+                🌿 Natural <span class="ml-1 opacity-80" id="countCatNatural">0</span>
+              </button>
+              <button type="button" data-cat="Adventure"
+                class="ai-cat-tab px-3 py-1.5 rounded-lg text-xs font-medium border transition shrink-0 bg-slate-950 border-slate-800 text-slate-400 hover:text-white">
+                🧗 Adventure <span class="ml-1 opacity-80" id="countCatAdventure">0</span>
+              </button>
+              <button type="button" data-cat="History"
+                class="ai-cat-tab px-3 py-1.5 rounded-lg text-xs font-medium border transition shrink-0 bg-slate-950 border-slate-800 text-slate-400 hover:text-white">
+                🏛️ History <span class="ml-1 opacity-80" id="countCatHistory">0</span>
+              </button>
+              <button type="button" data-cat="Fun"
+                class="ai-cat-tab px-3 py-1.5 rounded-lg text-xs font-medium border transition shrink-0 bg-slate-950 border-slate-800 text-slate-400 hover:text-white">
+                🎡 Fun <span class="ml-1 opacity-80" id="countCatFun">0</span>
+              </button>
+            </div>
+
+            <!-- Scrollable Discovered Places Grid -->
+            <div id="aiGemsContainer" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[440px] overflow-y-auto pr-1"></div>
+
+            <!-- Load More Unique Places Button -->
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <span id="aiPlacesCountLabel" class="text-[11px] text-slate-500">Showing 0 spots</span>
+              <button id="loadMorePlacesBtn" type="button"
+                class="min-h-[36px] text-xs bg-slate-950 hover:bg-slate-800 text-indigo-300 border border-indigo-500/40 px-3.5 py-1.5 rounded-lg transition font-medium">
+                + Load More New Spots
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 
-      <!-- Step 3: Hybrid Accommodation -->
-      <section id="staySection" class="scroll-mt-20 bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4">
+      <!-- Step 3: Hybrid Accommodation (Matched to Bucket List Stops) -->
+      <section id="staySection" class="scroll-mt-20 bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <h2 class="text-sm sm:text-base font-semibold text-white">3. Accommodation</h2>
           <div class="flex bg-slate-950 p-1 rounded-lg border border-slate-800 text-xs w-full sm:w-auto">
             <button type="button" id="paidStayTab" class="flex-1 sm:flex-initial px-3 py-1.5 rounded-md bg-teal-600 text-white font-medium transition">Paid Villa / Hotel</button>
@@ -332,7 +373,7 @@
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-4">
           <div>
             <label class="block text-xs text-slate-400 mb-1">Stay Name / Host</label>
-            <input id="stayName" type="text" placeholder="e.g. North Villa"
+            <input id="stayName" type="text" placeholder="e.g. Tissa Lake Cabana"
               class="w-full min-h-[42px] bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-teal-500" />
           </div>
           <div>
@@ -347,7 +388,20 @@
           </div>
         </div>
 
-        <div id="aiStaysContainer" class="mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5"></div>
+        <!-- Dedicated AI Stay Finder (Matched to Selected Bucket List Stops) -->
+        <div class="pt-3 border-t border-slate-800/80">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <div>
+              <span class="text-[11px] font-semibold text-indigo-300 uppercase tracking-wider">✨ Smart Stays Near Your Bucket List</span>
+              <p class="text-[11px] text-slate-400">Finds stays closest to the stops you added in Step 2.</p>
+            </div>
+            <button id="findStaysAiBtn" type="button"
+              class="min-h-[36px] text-xs bg-indigo-950/90 hover:bg-indigo-900 text-indigo-300 border border-indigo-500/40 px-3.5 py-1.5 rounded-lg transition font-semibold shrink-0">
+              🏨 Suggest Stays for Route
+            </button>
+          </div>
+          <div id="aiStaysContainer" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5"></div>
+        </div>
       </section>
 
       <!-- Step 4: Smart Day-by-Day Timeline & Google Maps Links -->

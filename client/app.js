@@ -59,8 +59,8 @@ const tripState = {
   vehicleSpecs: null,
   roundTrip: true,
   totalDistanceKm: 0,
-  startLocation: null, // { name, lat, lng, isHome: boolean }
-  bucketList: [], // Destination stops only: [{ name, lat, lng }]
+  startLocation: null,
+  bucketList: [], // [{ name, lat, lng }]
   accommodation: {
     type: "Paid",
     name: "",
@@ -69,7 +69,16 @@ const tripState = {
   }
 };
 
-let mapClickMode = "stop"; // "stop" | "customStart"
+// AI Area Explorer State (Tracks ALL discovered places to guarantee zero repeats)
+let discoveredPlaces = []; // [{ name, category, reason, lat, lng }]
+let activeAiCategory = "All";
+let lastDiscoveredDestination = "";
+
+// AI Stay Finder State (Tracks discovered stays matched to bucketList)
+let discoveredStays = [];
+let lastStayRouteSignature = "";
+
+let mapClickMode = "stop";
 
 // Initialize Leaflet Map
 const map = L.map("tripMap").setView([7.8731, 80.7718], 7);
@@ -85,7 +94,6 @@ window.addEventListener("resize", () => {
 let markersLayer = L.layerGroup().addTo(map);
 let routeLine = null;
 
-// Custom Distinct Start Marker Icon
 const startPinIcon = L.divIcon({
   className: "",
   html: `<div style="background:#4f46e5;color:#fff;border:2px solid #a5b4fc;border-radius:9999px;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;box-shadow:0 4px 12px rgba(79,70,229,0.6);">🚦</div>`,
@@ -216,7 +224,6 @@ function loadSavedHomeLocation() {
   renderStartLocationUI();
 }
 
-// Switch between Home Start Tab & Custom Start Tab
 startModeHomeBtn.addEventListener("click", () => {
   startModeHomeBtn.className = "flex-1 sm:flex-initial px-3 py-1.5 rounded-md bg-indigo-600 text-white font-medium transition";
   startModeCustomBtn.className = "flex-1 sm:flex-initial px-3 py-1.5 rounded-md text-slate-400 hover:text-white transition";
@@ -238,7 +245,6 @@ clearStartBtn.addEventListener("click", () => {
   renderStartLocationUI();
 });
 
-// GPS Current Location Button
 const useGpsHomeBtn = document.getElementById("useGpsHomeBtn");
 useGpsHomeBtn.addEventListener("click", () => {
   if (!navigator.geolocation) {
@@ -283,7 +289,6 @@ useGpsHomeBtn.addEventListener("click", () => {
   );
 });
 
-// Helper: Location Search for Home or Custom Start
 async function searchLocationDropdown(inputEl, resultsContainerEl, isHomeSave) {
   const query = inputEl.value.trim();
   if (!query) return;
@@ -573,14 +578,12 @@ async function updateMapAndRoute() {
     routeLine = null;
   }
 
-  // 1. Plot Starting Location Marker if set
   if (tripState.startLocation) {
     const s = tripState.startLocation;
     const startMarker = L.marker([s.lat, s.lng], { icon: startPinIcon }).addTo(markersLayer);
     startMarker.bindPopup(`<b>${s.isHome ? "🏠 Home Start" : "🚦 Start"}: ${s.name}</b>`);
   }
 
-  // 2. Plot Destination Stops (#1, #2, #3...)
   tripState.bucketList.forEach((place, idx) => {
     const marker = L.marker([place.lat, place.lng]).addTo(markersLayer);
     marker.bindPopup(`<b>Stop #${idx + 1}: ${place.name}</b>`);
@@ -643,21 +646,35 @@ function renderBucketList() {
         <span class="text-slate-200 truncate">${place.name}</span>
       </div>
       <div class="flex items-center gap-2 sm:gap-2.5 shrink-0 ml-auto">
-        <button type="button" onclick="movePlace(${index}, -1)" ${index === 0 ? "disabled" : ""}
+        <button type="button" data-action="up" ${index === 0 ? "disabled" : ""}
           title="Move Up" class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-xs text-slate-300 disabled:opacity-30 hover:border-slate-600">↑</button>
-        <button type="button" onclick="movePlace(${index}, 1)" ${index === tripState.bucketList.length - 1 ? "disabled" : ""}
+        <button type="button" data-action="down" ${index === tripState.bucketList.length - 1 ? "disabled" : ""}
           title="Move Down" class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-xs text-slate-300 disabled:opacity-30 hover:border-slate-600">↓</button>
         <a href="${pinUrl}" target="_blank" rel="noopener noreferrer" class="text-xs text-teal-400 hover:underline py-1">Map ↗</a>
-        <button type="button" onclick="removePlace(${index})" class="text-xs text-slate-400 hover:text-rose-400 transition py-1">Remove</button>
+        <button type="button" data-action="remove" class="text-xs text-slate-400 hover:text-rose-400 transition py-1">Remove</button>
       </div>
     `;
+
+    li.querySelector('[data-action="up"]').addEventListener("click", () => movePlace(index, -1));
+    li.querySelector('[data-action="down"]').addEventListener("click", () => movePlace(index, 1));
+    li.querySelector('[data-action="remove"]').addEventListener("click", () => removePlace(index));
+
     bucketListEl.appendChild(li);
   });
 
   updateMapAndRoute();
+  if (discoveredPlaces.length > 0) {
+    renderDiscoveredPlaces();
+  }
+}
+
+function isPlaceAlreadyInBucket(name) {
+  const norm = name.trim().toLowerCase();
+  return tripState.bucketList.some((p) => p.name.trim().toLowerCase() === norm);
 }
 
 window.addPlaceToState = function(name, lat, lng) {
+  if (isPlaceAlreadyInBucket(name)) return;
   tripState.bucketList.push({ name, lat: Number(lat), lng: Number(lng) });
   searchResultsEl.classList.add("hidden");
   placeSearchInput.value = "";
@@ -733,7 +750,6 @@ map.on("click", (e) => {
   }
 });
 
-// Load saved Home location on startup
 loadSavedHomeLocation();
 
 // ==========================================
@@ -802,13 +818,160 @@ returnTimeInput.addEventListener("change", (e) => {
 initDefaultDates();
 
 // ==========================================
-// AI FEATURE 1: Discover Hidden Gems & Stays
+// AI FEATURE 1: Area Places Explorer (Categorized + Zero Repeats)
 // ==========================================
 const discoverAiBtn = document.getElementById("discoverAiBtn");
-discoverAiBtn.addEventListener("click", async () => {
-  const dest = tripState.destination || (tripState.bucketList[0]?.name) || "Sri Lanka";
+const loadMorePlacesBtn = document.getElementById("loadMorePlacesBtn");
+const aiCategoryTabsWrapper = document.getElementById("aiCategoryTabsWrapper");
+const aiGemsContainer = document.getElementById("aiGemsContainer");
+const aiCatTabBtns = document.querySelectorAll(".ai-cat-tab");
+
+function normalizeCategory(rawCat) {
+  const c = (rawCat || "").trim().toLowerCase();
+  if (c.includes("natur")) return "Natural";
+  if (c.includes("advent")) return "Adventure";
+  if (c.includes("hist") || c.includes("cultur") || c.includes("templ")) return "History";
+  if (c.includes("fun") || c.includes("food") || c.includes("park")) return "Fun";
+  return "Natural";
+}
+
+function getCategoryBadgeStyle(cat) {
+  switch (cat) {
+    case "Natural":
+      return { icon: "🌿", cls: "bg-emerald-950/90 text-emerald-300 border-emerald-500/30" };
+    case "Adventure":
+      return { icon: "🧗", cls: "bg-amber-950/90 text-amber-300 border-amber-500/30" };
+    case "History":
+      return { icon: "🏛️", cls: "bg-purple-950/90 text-purple-300 border-purple-500/30" };
+    case "Fun":
+      return { icon: "🎡", cls: "bg-pink-950/90 text-pink-300 border-pink-500/30" };
+    default:
+      return { icon: "📍", cls: "bg-indigo-950/90 text-indigo-300 border-indigo-500/30" };
+  }
+}
+
+function updateCategoryTabCounts() {
+  const counts = { All: discoveredPlaces.length, Natural: 0, Adventure: 0, History: 0, Fun: 0 };
+  discoveredPlaces.forEach((p) => {
+    const cat = normalizeCategory(p.category);
+    if (counts[cat] !== undefined) counts[cat]++;
+  });
+
+  document.getElementById("countCatAll").textContent = counts.All;
+  document.getElementById("countCatNatural").textContent = counts.Natural;
+  document.getElementById("countCatAdventure").textContent = counts.Adventure;
+  document.getElementById("countCatHistory").textContent = counts.History;
+  document.getElementById("countCatFun").textContent = counts.Fun;
+}
+
+function renderDiscoveredPlaces() {
+  updateCategoryTabCounts();
+  aiCategoryTabsWrapper.classList.remove("hidden");
+  aiGemsContainer.innerHTML = "";
+
+  const filtered = activeAiCategory === "All"
+    ? discoveredPlaces
+    : discoveredPlaces.filter((p) => normalizeCategory(p.category) === activeAiCategory);
+
+  document.getElementById("aiPlacesCountLabel").textContent =
+    `Showing ${filtered.length} of ${discoveredPlaces.length} spots`;
+
+  if (filtered.length === 0) {
+    aiGemsContainer.innerHTML = `
+      <div class="col-span-full bg-slate-950 border border-slate-800 rounded-lg p-4 text-center text-xs text-slate-400">
+        No spots in <strong class="text-white">${activeAiCategory}</strong> yet. Tap <strong class="text-indigo-300">+ Load More New Spots</strong> below!
+      </div>
+    `;
+    return;
+  }
+
+  filtered.forEach((place) => {
+    const cat = normalizeCategory(place.category);
+    const badge = getCategoryBadgeStyle(cat);
+    const alreadyAdded = isPlaceAlreadyInBucket(place.name);
+    const pinUrl = `https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}`;
+
+    const card = document.createElement("div");
+    card.className = `rounded-xl p-3 flex flex-col justify-between gap-2.5 border transition ${
+      alreadyAdded
+        ? "bg-teal-950/20 border-teal-500/40"
+        : "bg-slate-950 border-slate-800 hover:border-indigo-500/40"
+    }`;
+
+    card.innerHTML = `
+      <div>
+        <div class="flex items-center justify-between gap-2 mb-1">
+          <span class="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded border ${badge.cls}">
+            <span>${badge.icon}</span><span>${cat}</span>
+          </span>
+          <a href="${pinUrl}" target="_blank" rel="noopener noreferrer"
+            class="text-[11px] text-slate-400 hover:text-teal-300 transition">
+            Map ↗
+          </a>
+        </div>
+        <h4 class="text-xs sm:text-sm font-bold text-white mt-1">${place.name}</h4>
+        <p class="text-[11px] text-slate-400 mt-1 leading-relaxed line-clamp-2">${place.reason}</p>
+      </div>
+
+      <button type="button" ${alreadyAdded ? "disabled" : ""}
+        class="add-spot-btn w-full min-h-[36px] text-center text-xs py-1.5 rounded-lg transition font-semibold ${
+          alreadyAdded
+            ? "bg-teal-950/80 text-teal-300 border border-teal-500/40 cursor-default"
+            : "bg-indigo-950/80 hover:bg-indigo-900 active:bg-indigo-800 text-indigo-300 border border-indigo-500/40"
+        }">
+        ${alreadyAdded ? "✓ Added to Route" : "+ Add to Route"}
+      </button>
+    `;
+
+    const addBtn = card.querySelector(".add-spot-btn");
+    if (!alreadyAdded) {
+      addBtn.addEventListener("click", () => addPlaceToState(place.name, place.lat, place.lng));
+    }
+
+    aiGemsContainer.appendChild(card);
+  });
+}
+
+aiCatTabBtns.forEach((tab) => {
+  tab.addEventListener("click", () => {
+    activeAiCategory = tab.dataset.cat;
+    aiCatTabBtns.forEach((t) => {
+      t.className = "ai-cat-tab px-3 py-1.5 rounded-lg text-xs font-medium border transition shrink-0 bg-slate-950 border-slate-800 text-slate-400 hover:text-white";
+    });
+    tab.className = "ai-cat-tab px-3 py-1.5 rounded-lg text-xs font-semibold border transition shrink-0 bg-indigo-600 border-indigo-500 text-white";
+    renderDiscoveredPlaces();
+  });
+});
+
+async function fetchAreaPlaces(isLoadMore = false) {
+  const dest = tripState.destination.trim() || (tripState.bucketList[0]?.name) || "";
+  if (!dest) {
+    alert("Please enter a Main Destination in Step 1 first (e.g. Hambantota, Ella, Jaffna)!");
+    document.getElementById("destination").focus();
+    return;
+  }
+
+  if (dest.toLowerCase() !== lastDiscoveredDestination.toLowerCase()) {
+    discoveredPlaces = [];
+    lastDiscoveredDestination = dest;
+    activeAiCategory = "All";
+    aiCatTabBtns.forEach((t) => {
+      t.className = t.dataset.cat === "All"
+        ? "ai-cat-tab px-3 py-1.5 rounded-lg text-xs font-semibold border transition shrink-0 bg-indigo-600 border-indigo-500 text-white"
+        : "ai-cat-tab px-3 py-1.5 rounded-lg text-xs font-medium border transition shrink-0 bg-slate-950 border-slate-800 text-slate-400 hover:text-white";
+    });
+  }
+
+  const excludedSet = new Set([
+    ...discoveredPlaces.map((p) => p.name.trim()),
+    ...tripState.bucketList.map((p) => p.name.trim())
+  ]);
+  const excludePlaces = Array.from(excludedSet);
+
   discoverAiBtn.disabled = true;
-  discoverAiBtn.textContent = "Thinking...";
+  loadMorePlacesBtn.disabled = true;
+  discoverAiBtn.textContent = "🔍 Searching Area...";
+  loadMorePlacesBtn.textContent = "⏳ Finding More...";
 
   try {
     const res = await fetch(`${API_BASE}/suggestions`, {
@@ -817,8 +980,88 @@ discoverAiBtn.addEventListener("click", async () => {
       body: JSON.stringify({
         destination: dest,
         startLocation: tripState.startLocation,
-        bucketList: tripState.bucketList,
+        excludePlaces,
         days: tripState.days,
+        tripType: tripState.tripType,
+        travelers: tripState.travelers,
+        count: isLoadMore ? 8 : 12
+      })
+    });
+
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Server error");
+
+    const incoming = Array.isArray(data.places) ? data.places : [];
+    const existingLower = new Set(discoveredPlaces.map((p) => p.name.trim().toLowerCase()));
+
+    let addedCount = 0;
+    incoming.forEach((item) => {
+      const key = (item.name || "").trim().toLowerCase();
+      if (key && !existingLower.has(key)) {
+        existingLower.add(key);
+        discoveredPlaces.push({
+          name: item.name.trim(),
+          category: normalizeCategory(item.category),
+          reason: item.reason,
+          lat: Number(item.lat),
+          lng: Number(item.lng)
+        });
+        addedCount++;
+      }
+    });
+
+    if (addedCount === 0 && isLoadMore) {
+      alert("All major spots around " + dest + " are already listed!");
+    }
+
+    renderDiscoveredPlaces();
+  } catch (err) {
+    alert("Error: " + err.message);
+  } finally {
+    discoverAiBtn.disabled = false;
+    loadMorePlacesBtn.disabled = false;
+    discoverAiBtn.textContent = "✨ Discover All Area Spots";
+    loadMorePlacesBtn.textContent = "+ Load More New Spots";
+  }
+}
+
+discoverAiBtn.addEventListener("click", () => fetchAreaPlaces(false));
+loadMorePlacesBtn.addEventListener("click", () => fetchAreaPlaces(true));
+
+// ==========================================
+// Dedicated Section 3 AI Stay Suggestions (Bucket-List Matched + Zero Repeats)
+// ==========================================
+const findStaysAiBtn = document.getElementById("findStaysAiBtn");
+
+findStaysAiBtn.addEventListener("click", async () => {
+  const dest = tripState.destination.trim() || (tripState.bucketList[0]?.name) || "";
+  if (!dest && tripState.bucketList.length === 0) {
+    alert("Please enter a Main Destination or add Bucket List stops first!");
+    return;
+  }
+
+  const currentSignature = `${dest.toLowerCase()}|${tripState.bucketList.map(p => p.name.toLowerCase()).sort().join(",")}`;
+  const staysBox = document.getElementById("aiStaysContainer");
+  if (currentSignature !== lastStayRouteSignature) {
+    discoveredStays = [];
+    staysBox.innerHTML = "";
+    lastStayRouteSignature = currentSignature;
+  }
+
+  findStaysAiBtn.disabled = true;
+  findStaysAiBtn.textContent = "🔍 Matching Stays to Stops...";
+
+  try {
+    const res = await fetch(`${API_BASE}/stays`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        destination: dest,
+        bucketList: tripState.bucketList,
+        startLocation: tripState.startLocation,
+        excludeStays: discoveredStays.map(s => s.name),
+        days: tripState.days,
+        nights: tripState.nights,
         tripType: tripState.tripType,
         travelers: tripState.travelers
       })
@@ -827,51 +1070,52 @@ discoverAiBtn.addEventListener("click", async () => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Server error");
 
-    const gemsBox = document.getElementById("aiGemsContainer");
-    gemsBox.innerHTML = "";
-    data.hiddenGems.forEach(gem => {
-      const card = document.createElement("div");
-      card.className = "bg-slate-950 border border-indigo-500/20 rounded-lg p-3 flex flex-col justify-between gap-2.5";
-      card.innerHTML = `
-        <div>
-          <span class="text-[10px] text-indigo-400 font-semibold uppercase">${gem.category}</span>
-          <h4 class="text-xs font-bold text-white mt-0.5">${gem.name}</h4>
-          <p class="text-[11px] text-slate-400 mt-1 line-clamp-2">${gem.reason}</p>
-        </div>
-        <button type="button" onclick="addPlaceToState('${gem.name.replace(/'/g, "\\'")}', ${gem.lat}, ${gem.lng})"
-          class="w-full min-h-[36px] text-center text-xs bg-teal-950 hover:bg-teal-900 active:bg-teal-800 text-teal-300 border border-teal-500/30 py-1.5 rounded transition font-medium">
-          + Add to Route
-        </button>
-      `;
-      gemsBox.appendChild(card);
-    });
+    const incoming = Array.isArray(data.staySuggestions) ? data.staySuggestions : [];
+    const existingNames = new Set(discoveredStays.map(s => s.name.trim().toLowerCase()));
 
-    const staysBox = document.getElementById("aiStaysContainer");
-    staysBox.innerHTML = "";
-    data.staySuggestions.forEach(stay => {
+    incoming.forEach(stay => {
+      const key = (stay.name || "").trim().toLowerCase();
+      if (!key || existingNames.has(key)) return;
+      existingNames.add(key);
+      discoveredStays.push(stay);
+
       const nights = Math.max(1, tripState.nights);
-      const estTotal = stay.estimatedPricePerNightLKR * nights;
+      const estTotal = Math.round(stay.estimatedPricePerNightLKR * nights);
+      const mapQuery = (stay.lat && stay.lng)
+        ? `${stay.lat},${stay.lng}`
+        : encodeURIComponent(`${stay.name}, ${stay.area}, Sri Lanka`);
+      const pinUrl = `https://www.google.com/maps/search/?api=1&query=${mapQuery}`;
+
       const card = document.createElement("div");
-      card.className = "bg-slate-950 border border-indigo-500/20 rounded-lg p-3 flex flex-col justify-between gap-2.5";
+      card.className = "bg-slate-950 border border-indigo-500/25 hover:border-indigo-500/50 rounded-xl p-3 flex flex-col justify-between gap-2.5 transition";
       card.innerHTML = `
         <div>
-          <span class="text-[10px] text-indigo-400 font-semibold">${stay.area}</span>
+          <div class="flex items-center justify-between gap-1.5">
+            <span class="text-[10px] text-indigo-400 font-semibold truncate">${stay.area}</span>
+            <a href="${pinUrl}" target="_blank" rel="noopener noreferrer" class="text-[11px] text-slate-400 hover:text-teal-300 shrink-0">Map ↗</a>
+          </div>
           <h4 class="text-xs font-bold text-white mt-0.5">${stay.name}</h4>
-          <p class="text-[11px] text-emerald-400 font-medium mt-0.5">~LKR ${stay.estimatedPricePerNightLKR.toLocaleString()} / night</p>
+          ${stay.nearStop ? `<div class="mt-1 inline-block text-[10px] px-2 py-0.5 rounded bg-teal-950/80 text-teal-300 border border-teal-500/30">📍 Near: ${stay.nearStop}</div>` : ""}
+          <p class="text-[11px] text-emerald-400 font-medium mt-1">~LKR ${stay.estimatedPricePerNightLKR.toLocaleString()} / night</p>
           <p class="text-[11px] text-slate-400 mt-1 line-clamp-2">${stay.note}</p>
         </div>
-        <button type="button" onclick="applySuggestedStay('${stay.name.replace(/'/g, "\\'")}', ${estTotal})"
-          class="w-full min-h-[36px] text-center text-xs bg-indigo-950 hover:bg-indigo-900 active:bg-indigo-800 text-indigo-300 border border-indigo-500/30 py-1.5 rounded transition font-medium">
+        <button type="button"
+          class="use-stay-btn w-full min-h-[36px] text-center text-xs bg-indigo-950 hover:bg-indigo-900 active:bg-indigo-800 text-indigo-300 border border-indigo-500/30 py-1.5 rounded-lg transition font-medium">
           Use Stay (~LKR ${estTotal.toLocaleString()})
         </button>
       `;
+
+      card.querySelector(".use-stay-btn").addEventListener("click", () => {
+        applySuggestedStay(stay.name, estTotal);
+      });
+
       staysBox.appendChild(card);
     });
   } catch (err) {
     alert("Error: " + err.message);
   } finally {
-    discoverAiBtn.disabled = false;
-    discoverAiBtn.textContent = "Find Nearby Gems & Stays";
+    findStaysAiBtn.disabled = false;
+    findStaysAiBtn.textContent = discoveredStays.length > 0 ? "+ More Stays for Route" : "🏨 Suggest Stays for Route";
   }
 });
 

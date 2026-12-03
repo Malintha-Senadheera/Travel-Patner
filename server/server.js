@@ -115,69 +115,183 @@ app.get("/api/fuel-prices", async (req, res) => {
   res.json(prices);
 });
 
-// 1. Endpoint: AI Hidden Gems & Area Stay Suggestions
+// ====================================================
+// 1. Endpoint: AI Area Places Explorer (Google Search Grounded + Categorized + Zero Repeats)
+// ====================================================
 app.post("/api/ai/suggestions", async (req, res) => {
   try {
-    const { destination, startLocation, bucketList, days, tripType = "Couple", travelers = 2 } = req.body;
-    const startName = startLocation ? startLocation.name : "Not specified";
-    const existingNames = bucketList.map((p) => p.name).join(", ") || "None yet";
+    const {
+      destination,
+      startLocation,
+      excludePlaces = [],
+      days = 3,
+      tripType = "Couple",
+      travelers = 2,
+      count = 12
+    } = req.body;
+
+    const startName = startLocation ? startLocation.name : "Sri Lanka";
+    const exclusionText = excludePlaces.length > 0
+      ? `STRICT EXCLUSION LIST (Do NOT include ANY of these places or slight spelling variations of them): [${excludePlaces.join(", ")}]`
+      : "No exclusions yet.";
 
     const prompt = `
-      You are a Sri Lankan travel co-pilot. A user is planning a ${days}-day ${tripType} trip (${travelers} travelers) starting from "${startName}" to "${destination}".
-      They have already added these destination stops: [${existingNames}].
-      1. Suggest 3 worthwhile hidden gems or must-visit attractions along or near this route in Sri Lanka tailored for a ${tripType} trip that are NOT already in their list. Provide accurate approximate latitude and longitude coordinates in Sri Lanka.
-      2. Suggest 3 real or typical budget-to-midrange accommodations (villas, cabanas, or hotels) near "${destination}" suited for ${travelers} people (${tripType} trip) with realistic Sri Lankan LKR per-night rates and booking tips.
+      You are an expert Sri Lankan travel geography co-pilot.
+      Use Google Search to verify real, popular, and hidden-gem tourist attractions, viewpoints, beaches, waterfalls, parks, temples, and fun activities in and around "${destination}", Sri Lanka (and worthwhile stops nearby on the route from "${startName}").
+
+      Trip Context: ${days}-day ${tripType} trip (${travelers} people).
+      Target Count: Return ${count} distinct, real travelable locations in Sri Lanka.
+      ${exclusionText}
+
+      Categorization Rules (assign EVERY location to the single best-fitting category):
+      - "Natural": Beaches, waterfalls, national parks, lagoons, botanical gardens, scenic hills/viewpoints.
+      - "Adventure": Wildlife safaris, hiking/trekking trails, boat/lagoon rides, surfing, off-road or thrilling rides.
+      - "History": Ancient temples, stupas, archaeological ruins, colonial forts, museums, cultural landmarks.
+      - "Fun": Bird/theme parks, local street food hubs, leisure waterfronts, sunset hangout spots, recreational activities.
+
+      Requirements:
+      - Provide accurate Sri Lankan latitude (lat: ~5.9 to 9.8) and longitude (lng: ~79.6 to 81.9) for each place.
+      - Keep "reason" concise (1 short sentence explaining what makes it worth visiting for a ${tripType} trip).
+      - Do NOT include hotels, villas, or accommodations—ONLY places to visit.
     `;
 
-    const response = await generateWithFallback({
-      contents: prompt,
-      config: {
-        temperature: 0.3,
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            hiddenGems: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  name: { type: Type.STRING },
-                  category: { type: Type.STRING },
-                  reason: { type: Type.STRING },
-                  lat: { type: Type.NUMBER },
-                  lng: { type: Type.NUMBER }
+    const requestConfig = {
+      temperature: 0.55,
+      tools: [{ googleSearch: {} }],
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          places: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                name: { type: Type.STRING },
+                category: {
+                  type: Type.STRING,
+                  enum: ["Natural", "Adventure", "History", "Fun"]
                 },
-                required: ["name", "category", "reason", "lat", "lng"]
-              }
-            },
-            staySuggestions: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  name: { type: Type.STRING },
-                  area: { type: Type.STRING },
-                  estimatedPricePerNightLKR: { type: Type.NUMBER },
-                  note: { type: Type.STRING }
-                },
-                required: ["name", "area", "estimatedPricePerNightLKR", "note"]
-              }
+                reason: { type: Type.STRING },
+                lat: { type: Type.NUMBER },
+                lng: { type: Type.NUMBER }
+              },
+              required: ["name", "category", "reason", "lat", "lng"]
             }
-          },
-          required: ["hiddenGems", "staySuggestions"]
-        }
+          }
+        },
+        required: ["places"]
       }
-    });
+    };
 
-    res.json(JSON.parse(response.text));
+    let response;
+    try {
+      response = await generateWithFallback({ contents: prompt, config: requestConfig }, SEARCH_MODEL_CHAIN);
+    } catch (toolErr) {
+      console.warn("Search grounding fallback for suggestions:", toolErr.message);
+      delete requestConfig.tools;
+      response = await generateWithFallback({ contents: prompt, config: requestConfig }, MODEL_CHAIN);
+    }
+
+    const cleanJson = response.text.replace(/```json|```/gi, "").trim();
+    res.json(JSON.parse(cleanJson));
   } catch (error) {
-    console.error("AI Suggestions Error:", error);
-    res.status(500).json({ error: error.message || "Failed to fetch AI suggestions." });
+    console.error("AI Area Explorer Error:", error);
+    res.status(500).json({ error: error.message || "Failed to discover area places." });
   }
 });
 
+// ====================================================
+// 1B. Endpoint: Dedicated AI Area Stays Finder (Matched to Bucket List Stops)
+// ====================================================
+app.post("/api/ai/stays", async (req, res) => {
+  try {
+    const {
+      destination,
+      bucketList = [],
+      startLocation,
+      excludeStays = [],
+      days = 3,
+      nights = 2,
+      tripType = "Couple",
+      travelers = 2
+    } = req.body;
+
+    const bucketText = bucketList.length > 0
+      ? bucketList.map((p, i) => `${i + 1}. ${p.name} (lat: ${p.lat}, lng: ${p.lng})`).join("\n")
+      : `General area of ${destination}`;
+
+    const exclusionText = excludeStays.length > 0
+      ? `Do NOT repeat any of these already-suggested stays: [${excludeStays.join(", ")}]`
+      : "";
+
+    const prompt = `
+      You are a Sri Lankan travel accommodation planner.
+      Use Google Search to find 3 real, well-rated budget-to-midrange hotels, villas, cabanas, or guesthouses in Sri Lanka that are strategically located closest to the user's selected Bucket List stops below:
+
+      Main Destination: ${destination || "Sri Lanka"}
+      Starting Point: ${startLocation ? startLocation.name : "Not specified"}
+      Selected Bucket List Stops:
+      ${bucketText}
+
+      Trip Details: ${days} Days / ${Math.max(1, nights)} Nights, ${tripType} trip (${travelers} travelers).
+      ${exclusionText}
+
+      Rules:
+      - Pick stays that minimize backtracking between the selected Bucket List stops (for example, if stops are near Yala/Kataragama, suggest stays in Tissamaharama or Kataragama rather than far away).
+      - Include realistic Sri Lankan LKR per-night room rates for ${travelers} people (${tripType}).
+      - Set "nearStop" to the exact name of the closest Bucket List stop from the user's list above.
+      - Provide approximate Sri Lankan coordinates (lat, lng) for the stay/town.
+    `;
+
+    const requestConfig = {
+      temperature: 0.4,
+      tools: [{ googleSearch: {} }],
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          staySuggestions: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                name: { type: Type.STRING },
+                area: { type: Type.STRING },
+                nearStop: { type: Type.STRING },
+                estimatedPricePerNightLKR: { type: Type.NUMBER },
+                note: { type: Type.STRING },
+                lat: { type: Type.NUMBER },
+                lng: { type: Type.NUMBER }
+              },
+              required: ["name", "area", "nearStop", "estimatedPricePerNightLKR", "note", "lat", "lng"]
+            }
+          }
+        },
+        required: ["staySuggestions"]
+      }
+    };
+
+    let response;
+    try {
+      response = await generateWithFallback({ contents: prompt, config: requestConfig }, SEARCH_MODEL_CHAIN);
+    } catch (toolErr) {
+      console.warn("Search grounding fallback for stays:", toolErr.message);
+      delete requestConfig.tools;
+      response = await generateWithFallback({ contents: prompt, config: requestConfig }, MODEL_CHAIN);
+    }
+
+    const cleanJson = response.text.replace(/```json|```/gi, "").trim();
+    res.json(JSON.parse(cleanJson));
+  } catch (error) {
+    console.error("AI Stays Error:", error);
+    res.status(500).json({ error: error.message || "Failed to fetch stay suggestions." });
+  }
+});
+
+// ====================================================
 // 2. Endpoint: Deterministic AI Smart Budget & Live Fuel Calculator
+// ====================================================
 app.post("/api/ai/budget", async (req, res) => {
   try {
     const trip = req.body;
@@ -344,7 +458,9 @@ app.post("/api/ai/budget", async (req, res) => {
   }
 });
 
-// 3. Endpoint: AI Day-by-Day Timeline Anchored to Starting Point, Departure & Return Times
+// ====================================================
+// 3. Endpoint: AI Day-by-Day Timeline
+// ====================================================
 app.post("/api/ai/timeline", async (req, res) => {
   try {
     const trip = req.body;
