@@ -91,52 +91,163 @@ let mapClickMode = "stop";
 let activeMapLayerKey = "mapbox";
 
 // ==========================================
-// Initialize Leaflet Map + 3-Mode Tile Switcher (Mapbox | OSM | Traffic)
+// Initialize Mapbox GL JS 3D Globe + 3-Mode Switcher (Mapbox | OSM | Traffic)
 // ==========================================
-const map = L.map("tripMap").setView([7.8731, 80.7718], 7);
-let currentBaseTileLayer = null;
+let map = null;
+let activeMarkers = [];
+let currentRouteGeoJSON = null;
+let isMapFullscreen = false;
 
-function createBaseTileLayer(layerKey) {
+function getMapStyleForLayer(layerKey) {
   if (layerKey === "osm") {
-    return L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap contributors",
-      maxZoom: 19
-    });
+    return {
+      version: 8,
+      projection: { name: "globe" },
+      sources: {
+        osm: {
+          type: "raster",
+          tiles: [
+            "https://a.tile.openstreetmap.org/{z}/{x}/{y}.png",
+            "https://b.tile.openstreetmap.org/{z}/{x}/{y}.png",
+            "https://c.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          ],
+          tileSize: 256,
+          attribution: "&copy; OpenStreetMap contributors"
+        }
+      },
+      layers: [{ id: "osm-layer", type: "raster", source: "osm" }]
+    };
   }
 
   if (layerKey === "traffic") {
-    return L.tileLayer("https://mt1.google.com/vt/lyrs=m,traffic&x={x}&y={y}&z={z}", {
-      attribution: "&copy; Google Maps Traffic",
-      maxZoom: 20
+    return {
+      version: 8,
+      projection: { name: "globe" },
+      sources: {
+        traffic: {
+          type: "raster",
+          tiles: ["https://mt1.google.com/vt/lyrs=m,traffic&x={x}&y={y}&z={z}"],
+          tileSize: 256,
+          attribution: "&copy; Google Maps Traffic"
+        }
+      },
+      layers: [{ id: "traffic-layer", type: "raster", source: "traffic" }]
+    };
+  }
+
+  // Default: "mapbox" (Crisp Mapbox Streets v12 3D Globe matching reference)
+  return "mapbox://styles/mapbox/streets-v12";
+}
+
+function applyGlobeAtmosphere() {
+  if (!map) return;
+  try {
+    map.setProjection("globe");
+    map.setFog({
+      color: "rgb(186, 210, 235)",       // Lower atmosphere glow
+      "high-color": "rgb(36, 92, 223)",  // Upper atmosphere blue halo
+      "horizon-blend": 0.03,             // Soft glowing horizon edge
+      "space-color": "rgb(11, 18, 34)",  // Deep space background
+      "star-intensity": 0.65             // Visible stars around Earth
     });
+  } catch (e) {
+    console.warn("Globe fog setup:", e);
+  }
+}
+
+function renderRouteGeoJSONOnMap() {
+  if (!map || !currentRouteGeoJSON) return;
+  try {
+    if (map.getSource("trip-route")) {
+      map.getSource("trip-route").setData(currentRouteGeoJSON);
+    } else {
+      map.addSource("trip-route", {
+        type: "geojson",
+        data: currentRouteGeoJSON
+      });
+      map.addLayer({
+        id: "trip-route-outline",
+        type: "line",
+        source: "trip-route",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": "#0f172a",
+          "line-width": 7,
+          "line-opacity": 0.65
+        }
+      });
+      map.addLayer({
+        id: "trip-route-line",
+        type: "line",
+        source: "trip-route",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": "#14b8a6",
+          "line-width": 4.5,
+          "line-opacity": 0.95
+        }
+      });
+    }
+  } catch (e) {
+    // Style still loading; style.load will trigger this right after
+  }
+}
+
+function initMapboxGlobe() {
+  if (map) return;
+  const noticeEl = document.getElementById("mapboxTokenNotice");
+
+  if (!hasValidMapboxToken()) {
+    if (noticeEl) noticeEl.classList.remove("hidden");
+    return;
   }
 
-  // Default: "mapbox" (Uses Mapbox Navigation Night if pk. token is loaded, else keyless Esri Street Map)
-  if (hasValidMapboxToken()) {
-    return L.tileLayer(
-      `https://api.mapbox.com/styles/v1/mapbox/navigation-night-v1/tiles/{z}/{x}/{y}?access_token=${MAPBOX_ACCESS_TOKEN.trim()}`,
-      {
-        attribution: "&copy; Mapbox &copy; OpenStreetMap",
-        tileSize: 512,
-        zoomOffset: -1,
-        maxZoom: 19
-      }
-    );
-  }
+  if (noticeEl) noticeEl.classList.add("hidden");
+  mapboxgl.accessToken = MAPBOX_ACCESS_TOKEN.trim();
 
-  return L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
-    attribution: "&copy; Esri &copy; OpenStreetMap",
-    maxZoom: 19
+  map = new mapboxgl.Map({
+    container: "tripMap",
+    style: getMapStyleForLayer(activeMapLayerKey),
+    center: [80.7718, 7.8731], // Sri Lanka [lng, lat]
+    zoom: 6.3,
+    projection: "globe",
+    antialias: true
   });
+
+  map.addControl(new mapboxgl.NavigationControl(), "top-left");
+
+  map.on("style.load", () => {
+    applyGlobeAtmosphere();
+    renderRouteGeoJSONOnMap();
+  });
+
+  map.on("click", (e) => {
+    const { lng, lat } = e.lngLat;
+    if (mapClickMode === "customStart") {
+      const customName = prompt(
+        "Enter a name for this Custom Starting Location:",
+        `Start (${lat.toFixed(3)}, ${lng.toFixed(3)})`
+      );
+      if (customName && customName.trim()) {
+        setStartLocation(customName.trim(), lat, lng, false);
+      }
+    } else {
+      const customName = prompt(
+        "Enter a name for this Destination Stop:",
+        `Pinned Spot (${lat.toFixed(3)}, ${lng.toFixed(3)})`
+      );
+      if (customName && customName.trim()) {
+        addPlaceToState(customName.trim(), lat, lng);
+      }
+    }
+  });
+
+  // Render any saved home or stops once map initializes
+  updateMapAndRoute();
 }
 
 function switchMapLayer(layerKey) {
   activeMapLayerKey = layerKey;
-  if (currentBaseTileLayer) {
-    map.removeLayer(currentBaseTileLayer);
-  }
-  currentBaseTileLayer = createBaseTileLayer(layerKey);
-  currentBaseTileLayer.addTo(map);
 
   document.querySelectorAll(".map-layer-btn").forEach((btn) => {
     const isSelected = btn.dataset.layer === layerKey;
@@ -144,6 +255,10 @@ function switchMapLayer(layerKey) {
       ? "map-layer-btn px-3 py-1.5 rounded-full font-semibold bg-indigo-600 text-white shadow-sm transition"
       : "map-layer-btn px-3 py-1.5 rounded-full font-medium text-slate-300 hover:text-white transition";
   });
+
+  if (map) {
+    map.setStyle(getMapStyleForLayer(layerKey));
+  }
 }
 
 // Wire 3-Mode Map Switcher Buttons
@@ -154,13 +269,59 @@ document.querySelectorAll(".map-layer-btn").forEach((btn) => {
   });
 });
 
-// Load initial map layer and sync server .env / Vercel MAPBOX_ACCESS_TOKEN via /api/ai/config
-switchMapLayer("mapbox");
+// Wire Full Screen Toggle Button (matches reference bottom-left Full Screen / Exit Full Screen)
+const toggleFullscreenBtn = document.getElementById("toggleFullscreenBtn");
+const mapWrapper = document.getElementById("mapWrapper");
+const tripMapEl = document.getElementById("tripMap");
 
+function setMapFullscreen(enable) {
+  isMapFullscreen = enable;
+  if (enable) {
+    mapWrapper.className = "fixed inset-0 z-50 bg-slate-950 flex flex-col";
+    tripMapEl.className = "flex-1 w-full";
+    document.getElementById("fullscreenIcon").textContent = "↙";
+    document.getElementById("fullscreenLabel").textContent = "Exit Full Screen";
+  } else {
+    mapWrapper.className = "rounded-xl overflow-hidden border border-slate-800 mb-4 bg-slate-950 relative";
+    tripMapEl.className = "h-64 sm:h-80 w-full";
+    document.getElementById("fullscreenIcon").textContent = "⛶";
+    document.getElementById("fullscreenLabel").textContent = "Full Screen";
+  }
+  if (map) {
+    setTimeout(() => map.resize(), 100);
+  }
+}
+
+toggleFullscreenBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  setMapFullscreen(!isMapFullscreen);
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && isMapFullscreen) {
+    setMapFullscreen(false);
+  }
+});
+
+// Wire Quick 3D Globe Zoom-Out Button
+document.getElementById("globeZoomBtn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (!map) return;
+  map.flyTo({
+    center: [80.7718, 12.0],
+    zoom: 1.55,
+    pitch: 0,
+    bearing: 0,
+    duration: 1800
+  });
+});
+
+// Sync server .env / Vercel MAPBOX_ACCESS_TOKEN via /api/ai/config and boot 3D Globe
 (async function syncServerMapConfig() {
   if (hasValidMapboxToken()) {
     const badge = document.getElementById("searchEngineBadge");
-    if (badge) badge.textContent = "⚡ Mapbox Precision Search";
+    if (badge) badge.textContent = "⚡ Mapbox 3D Globe";
+    initMapboxGlobe();
     return;
   }
   try {
@@ -170,29 +331,19 @@ switchMapLayer("mapbox");
       if (cfg.mapboxToken && cfg.mapboxToken.trim().startsWith("pk.")) {
         MAPBOX_ACCESS_TOKEN = cfg.mapboxToken.trim();
         const badge = document.getElementById("searchEngineBadge");
-        if (badge) badge.textContent = "⚡ Mapbox Precision Search";
-        if (activeMapLayerKey === "mapbox") {
-          switchMapLayer("mapbox");
-        }
+        if (badge) badge.textContent = "⚡ Mapbox 3D Globe";
+        initMapboxGlobe();
+        return;
       }
     }
   } catch (e) {
     console.warn("Mapbox config fetch skipped:", e);
   }
+  initMapboxGlobe();
 })();
 
 window.addEventListener("resize", () => {
-  setTimeout(() => map.invalidateSize(), 200);
-});
-
-let markersLayer = L.layerGroup().addTo(map);
-let routeLine = null;
-
-const startPinIcon = L.divIcon({
-  className: "",
-  html: `<div style="background:#4f46e5;color:#fff;border:2px solid #a5b4fc;border-radius:9999px;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;box-shadow:0 4px 12px rgba(79,70,229,0.6);">🚦</div>`,
-  iconSize: [28, 28],
-  iconAnchor: [14, 14]
+  if (map) setTimeout(() => map.resize(), 150);
 });
 
 function formatTime12Hour(time24) {
@@ -279,7 +430,6 @@ async function geocodeSriLankaPlaces(query) {
     }
   }
 
-  // Fallback: OpenStreetMap Nominatim
   const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=lk&limit=5&q=${encodeURIComponent(query)}`;
   const res = await fetch(nomUrl);
   const results = await res.json();
@@ -334,7 +484,7 @@ const mapClickHint = document.getElementById("mapClickHint");
 function setMapClickMode(mode) {
   mapClickMode = mode;
   if (mode === "customStart") {
-    mapClickHint.innerHTML = `📌 <strong class="text-indigo-400">Custom Start Mode:</strong> Tap anywhere on the map to set your starting point.`;
+    mapClickHint.innerHTML = `📌 <strong class="text-indigo-400">Custom Start Mode:</strong> Tap anywhere on the globe to set your starting point.`;
   } else {
     mapClickHint.innerHTML = `Tap map to drop a <strong class="text-teal-400">Destination Stop</strong> pin.`;
   }
@@ -726,7 +876,7 @@ transportCards.forEach((card) => {
 });
 
 // ==========================================
-// Map, High-Accuracy Routing (Mapbox + OSRM) & Destination Bucket List
+// 3D Globe Markers, High-Accuracy Routing (Mapbox + OSRM) & Destination Bucket List
 // ==========================================
 const placeSearchInput = document.getElementById("placeSearchInput");
 const searchPlaceBtn = document.getElementById("searchPlaceBtn");
@@ -734,23 +884,49 @@ const searchResultsEl = document.getElementById("searchResults");
 const bucketListEl = document.getElementById("bucketList");
 const emptyBucketMsg = document.getElementById("emptyBucketMsg");
 
+function clearMapMarkersAndRoute() {
+  activeMarkers.forEach((m) => m.remove());
+  activeMarkers = [];
+  currentRouteGeoJSON = null;
+
+  if (map) {
+    try {
+      if (map.getLayer("trip-route-line")) map.removeLayer("trip-route-line");
+      if (map.getLayer("trip-route-outline")) map.removeLayer("trip-route-outline");
+      if (map.getSource("trip-route")) map.removeSource("trip-route");
+    } catch (e) {
+      // Ignore if style not ready
+    }
+  }
+}
+
 async function updateMapAndRoute() {
-  markersLayer.clearLayers();
-  if (routeLine) {
-    map.removeLayer(routeLine);
-    routeLine = null;
-  }
+  clearMapMarkersAndRoute();
 
-  if (tripState.startLocation) {
-    const s = tripState.startLocation;
-    const startMarker = L.marker([s.lat, s.lng], { icon: startPinIcon }).addTo(markersLayer);
-    startMarker.bindPopup(`<b>${s.isHome ? "🏠 Home Start" : "🚦 Start"}: ${s.name}</b>`);
-  }
+  if (map) {
+    // 1. Add Start / Home Pin
+    if (tripState.startLocation) {
+      const s = tripState.startLocation;
+      const startEl = document.createElement("div");
+      startEl.innerHTML = `<div style="background:#4f46e5;color:#fff;border:2px solid #a5b4fc;border-radius:9999px;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;box-shadow:0 4px 12px rgba(79,70,229,0.65);cursor:pointer;">🚦</div>`;
+      const startMarker = new mapboxgl.Marker({ element: startEl })
+        .setLngLat([s.lng, s.lat])
+        .setPopup(new mapboxgl.Popup({ offset: 18 }).setHTML(`<b>${s.isHome ? "🏠 Home Start" : "🚦 Start"}: ${s.name}</b>`))
+        .addTo(map);
+      activeMarkers.push(startMarker);
+    }
 
-  tripState.bucketList.forEach((place, idx) => {
-    const marker = L.marker([place.lat, place.lng]).addTo(markersLayer);
-    marker.bindPopup(`<b>Stop #${idx + 1}: ${place.name}</b>`);
-  });
+    // 2. Add Numbered Destination Stop Pins
+    tripState.bucketList.forEach((place, idx) => {
+      const stopEl = document.createElement("div");
+      stopEl.innerHTML = `<div style="background:#0d9488;color:#fff;border:2px solid #5eead4;border-radius:9999px;width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;box-shadow:0 4px 12px rgba(13,148,136,0.65);cursor:pointer;">${idx + 1}</div>`;
+      const stopMarker = new mapboxgl.Marker({ element: stopEl })
+        .setLngLat([place.lng, place.lat])
+        .setPopup(new mapboxgl.Popup({ offset: 16 }).setHTML(`<b>Stop #${idx + 1}: ${place.name}</b>`))
+        .addTo(map);
+      activeMarkers.push(stopMarker);
+    });
+  }
 
   const allPoints = getAllRoutePoints();
 
@@ -762,7 +938,9 @@ async function updateMapAndRoute() {
   }
 
   if (allPoints.length === 1) {
-    map.setView([allPoints[0].lat, allPoints[0].lng], 12);
+    if (map) {
+      map.flyTo({ center: [allPoints[0].lng, allPoints[0].lat], zoom: 11, duration: 1200 });
+    }
     tripState.totalDistanceKm = 0;
     tripState.totalDurationText = "";
     updateSummary();
@@ -774,12 +952,12 @@ async function updateMapAndRoute() {
     waypoints.push(allPoints[0]);
   }
 
-  const coordString = waypoints.map(p => `${p.lng},${p.lat}`).join(";");
+  const coordString = waypoints.map((p) => `${p.lng},${p.lat}`).join(";");
   document.getElementById("routeStatus").textContent = "Calculating accurate road route...";
 
   let routeSolved = false;
 
-  // 1. Try Mapbox Directions API first (Supports up to 25 waypoints with accurate Sri Lankan road times)
+  // 1. Try Mapbox Directions API first
   if (hasValidMapboxToken() && waypoints.length <= 25) {
     try {
       const mbDirUrl = `https://api.mapbox.com/directions/v5/mapbox/driving/${coordString}?geometries=geojson&overview=full&access_token=${MAPBOX_ACCESS_TOKEN.trim()}`;
@@ -790,9 +968,14 @@ async function updateMapAndRoute() {
         const route = data.routes[0];
         tripState.totalDistanceKm = Number((route.distance / 1000).toFixed(1));
         tripState.totalDurationText = formatDurationSeconds(route.duration);
-        const latLngs = route.geometry.coordinates.map(c => [c[1], c[0]]);
-        routeLine = L.polyline(latLngs, { color: "#14b8a6", weight: 4.5, opacity: 0.9 }).addTo(map);
-        map.fitBounds(routeLine.getBounds(), { padding: [30, 30] });
+        currentRouteGeoJSON = { type: "Feature", geometry: route.geometry };
+        renderRouteGeoJSONOnMap();
+
+        if (map && route.geometry.coordinates.length > 0) {
+          const bounds = new mapboxgl.LngLatBounds();
+          route.geometry.coordinates.forEach((c) => bounds.extend([c[0], c[1]]));
+          map.fitBounds(bounds, { padding: 45, maxZoom: 13 });
+        }
         routeSolved = true;
       }
     } catch (err) {
@@ -810,9 +993,14 @@ async function updateMapAndRoute() {
         const route = data.routes[0];
         tripState.totalDistanceKm = Number((route.distance / 1000).toFixed(1));
         tripState.totalDurationText = formatDurationSeconds(route.duration);
-        const latLngs = route.geometry.coordinates.map(c => [c[1], c[0]]);
-        routeLine = L.polyline(latLngs, { color: "#14b8a6", weight: 4, opacity: 0.85 }).addTo(map);
-        map.fitBounds(routeLine.getBounds(), { padding: [25, 25] });
+        currentRouteGeoJSON = { type: "Feature", geometry: route.geometry };
+        renderRouteGeoJSONOnMap();
+
+        if (map && route.geometry.coordinates.length > 0) {
+          const bounds = new mapboxgl.LngLatBounds();
+          route.geometry.coordinates.forEach((c) => bounds.extend([c[0], c[1]]));
+          map.fitBounds(bounds, { padding: 45, maxZoom: 13 });
+        }
       }
     } catch (err) {
       console.error("Routing error:", err);
@@ -934,21 +1122,6 @@ placeSearchInput.addEventListener("input", () => {
     return;
   }
   placeSearchTimer = setTimeout(() => searchPlaces(), 400);
-});
-
-map.on("click", (e) => {
-  const { lat, lng } = e.latlng;
-  if (mapClickMode === "customStart") {
-    const customName = prompt("Enter a name for this Custom Starting Location:", `Start (${lat.toFixed(3)}, ${lng.toFixed(3)})`);
-    if (customName && customName.trim()) {
-      setStartLocation(customName.trim(), lat, lng, false);
-    }
-  } else {
-    const customName = prompt("Enter a name for this Destination Stop:", `Pinned Spot (${lat.toFixed(3)}, ${lng.toFixed(3)})`);
-    if (customName && customName.trim()) {
-      addPlaceToState(customName.trim(), lat, lng);
-    }
-  }
 });
 
 loadSavedHomeLocation();
