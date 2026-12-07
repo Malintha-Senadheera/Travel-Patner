@@ -3,6 +3,7 @@ let MAPBOX_ACCESS_TOKEN = "";
 
 const API_BASE = "/api/ai";
 const HOME_STORAGE_KEY = "lankavoyage_saved_home_v1";
+const TRIPS_STORAGE_KEY = "lankavoyage_saved_trips_v1";
 
 function hasValidMapboxToken() {
   return (
@@ -50,38 +51,48 @@ const SRI_LANKA_VEHICLES = [
   { model: "Micro Panda", type: "Car / Van", year: "2011–2018", tankLiters: 35.0, kmPerL: 14, fuelGrade: "PETROL_92" }
 ];
 
-// Core Trip State
-const tripState = {
-  tripName: "",
-  destination: "",
-  tripType: "Couple",
-  travelers: 2,
-  startDate: "",
-  departureTime: "06:00",
-  endDate: "",
-  returnTime: "20:00",
-  days: 3,
-  nights: 2,
-  transportMode: "Motorbike",
-  vehicleModel: "",
-  vehicleSpecs: null,
-  roundTrip: true,
-  totalDistanceKm: 0,
-  totalDurationText: "",
-  startLocation: null,
-  bucketList: [], // [{ name, lat, lng }]
-  accommodation: {
-    type: "Paid",
-    name: "",
-    priceLKR: 0,
-    contact: ""
-  }
-};
+function createDefaultTripState() {
+  return {
+    id: null,
+    status: "Draft",
+    tripName: "",
+    destination: "",
+    tripType: "Couple",
+    travelers: 2,
+    startDate: "",
+    departureTime: "06:00",
+    endDate: "",
+    returnTime: "20:00",
+    days: 3,
+    nights: 2,
+    transportMode: "Motorbike",
+    vehicleModel: "",
+    vehicleSpecs: null,
+    roundTrip: true,
+    totalDistanceKm: 0,
+    totalDurationText: "",
+    startLocation: null,
+    bucketList: [],     // [{ name, lat, lng }]
+    accommodation: {
+      type: "Paid",
+      name: "",
+      priceLKR: 0,
+      contact: ""
+    },
+    targetBudgetLKR: 0,
+    lastBudgetData: null,
+    lastTimelineSchedule: null,
+    expenses: [],       // [{ id, category, note, amountLKR }]
+    packingList: []     // [{ id, label, category, packed }]
+  };
+}
+
+let tripState = createDefaultTripState();
 
 // Dedicated Route Finder State (View 2)
 const routeFinderState = {
-  origin: null,      // { name, lat, lng }
-  destination: null, // { name, lat, lng }
+  origin: null,
+  destination: null,
   mode: "Motorbike",
   layerKey: "mapbox",
   routes: [],
@@ -95,6 +106,7 @@ let activeAiCategory = "All";
 let lastDiscoveredDestination = "";
 let discoveredStays = [];
 let lastStayRouteSignature = "";
+let activeMyTripsFilter = "All";
 
 let mapClickMode = "stop";
 let activeMapLayerKey = "mapbox";
@@ -224,46 +236,103 @@ function haversineKm(lat1, lng1, lat2, lng2) {
 }
 
 // ==========================================
-// Top Navigation Tab Switcher (Trip Planner <-> Route Finder)
+// Top Navigation Tab Switcher (Planner <-> Routes <-> My Trips)
 // ==========================================
 const navTripPlannerBtn = document.getElementById("navTripPlannerBtn");
 const navRouteFinderBtn = document.getElementById("navRouteFinderBtn");
+const navMyTripsBtn = document.getElementById("navMyTripsBtn");
+
 const tripPlannerView = document.getElementById("tripPlannerView");
 const routeFinderView = document.getElementById("routeFinderView");
+const myTripsView = document.getElementById("myTripsView");
 const mobileBottomBar = document.getElementById("mobileBottomBar");
 
 function switchWorkspaceTab(tabName) {
+  tripPlannerView.classList.add("hidden");
+  routeFinderView.classList.add("hidden");
+  myTripsView.classList.add("hidden");
+
+  const activeCls = "px-2.5 sm:px-3.5 py-1.5 rounded-lg font-semibold bg-teal-600 text-white shadow-sm transition flex items-center gap-1";
+  const inactiveCls = "px-2.5 sm:px-3.5 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition flex items-center gap-1";
+
+  navTripPlannerBtn.className = inactiveCls;
+  navRouteFinderBtn.className = inactiveCls;
+  navMyTripsBtn.className = inactiveCls;
+
   if (tabName === "routeFinder") {
-    tripPlannerView.classList.add("hidden");
     routeFinderView.classList.remove("hidden");
+    navRouteFinderBtn.className = activeCls;
     if (mobileBottomBar) mobileBottomBar.classList.add("hidden");
-
-    navRouteFinderBtn.className = "px-3 sm:px-4 py-1.5 rounded-lg font-semibold bg-teal-600 text-white shadow-sm transition flex items-center gap-1.5";
-    navTripPlannerBtn.className = "px-3 sm:px-4 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition flex items-center gap-1.5";
-
     initRouteFinderMap();
     if (rfMap) setTimeout(() => rfMap.resize(), 100);
     syncTripToRouteFinderIfEmpty();
+  } else if (tabName === "myTrips") {
+    myTripsView.classList.remove("hidden");
+    navMyTripsBtn.className = activeCls;
+    if (mobileBottomBar) mobileBottomBar.classList.add("hidden");
+    renderMyTripsDashboard();
   } else {
-    routeFinderView.classList.add("hidden");
     tripPlannerView.classList.remove("hidden");
+    navTripPlannerBtn.className = activeCls;
     if (mobileBottomBar) mobileBottomBar.classList.remove("hidden");
-
-    navTripPlannerBtn.className = "px-3 sm:px-4 py-1.5 rounded-lg font-semibold bg-teal-600 text-white shadow-sm transition flex items-center gap-1.5";
-    navRouteFinderBtn.className = "px-3 sm:px-4 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition flex items-center gap-1.5";
-
     if (map) setTimeout(() => map.resize(), 100);
   }
 }
 
 navTripPlannerBtn.addEventListener("click", () => switchWorkspaceTab("tripPlanner"));
 navRouteFinderBtn.addEventListener("click", () => switchWorkspaceTab("routeFinder"));
+navMyTripsBtn.addEventListener("click", () => switchWorkspaceTab("myTrips"));
 
 // ==========================================
-// VIEW 1: TRIP PLANNER 3D GLOBE MAP (Clean Single Loop)
+// Sri Lanka Route & Wildlife Safety Advisories
+// ==========================================
+function evaluateSriLankaSafetyAlerts() {
+  const alertBox = document.getElementById("roadSafetyAlertBox");
+  const alertList = document.getElementById("roadSafetyAlertList");
+  if (!alertBox || !alertList) return;
+
+  const combinedNames = [
+    tripState.destination,
+    ...tripState.bucketList.map((b) => b.name)
+  ].join(" ").toLowerCase();
+
+  const advisories = [];
+
+  // Wildlife / Elephant Corridors
+  if (/kataragama|yala|hambantota|udawalawe|habarana|sigiriya|wilpattu|buttala|tanamalwila|wasgamuwa|minneriya|kaudulla/.test(combinedNames)) {
+    advisories.push("Elephant Crossing Zone: Avoid driving near park boundaries (e.g. Buttala–Kataragama / Habarana) after 5:30 PM.");
+  }
+
+  // Hill Country / Mist & Hairpins
+  if (/ella|nuwara eliya|haputale|knuckles|hatton|adams peak|sri pada|bandarawela|horton/.test(combinedNames)) {
+    advisories.push("Hill Country Terrain: Expect dense afternoon mist, steep hairpins, and wet roads—use lower gears on descents.");
+  }
+
+  // Motorbike Expressway Rule
+  if (tripState.transportMode === "Motorbike" && tripState.totalDistanceKm > 60) {
+    advisories.push("Motorbike Rule: Southern (E01), Katunayake (E03), and Central Expressways prohibit motorbikes—A/B highways selected.");
+  }
+
+  // Long Distance Fatigue Check
+  if (tripState.totalDistanceKm > 220 && tripState.days === 1) {
+    advisories.push(`High Daily Mileage (${tripState.totalDistanceKm} km in 1 day): Plan 15-minute hydration breaks every 90 km.`);
+  }
+
+  if (advisories.length === 0) {
+    alertBox.classList.add("hidden");
+  } else {
+    alertBox.classList.remove("hidden");
+    alertList.innerHTML = advisories.map((a) => `<li>${a}</li>`).join("");
+  }
+}
+
+// ==========================================
+// VIEW 1: TRIP PLANNER 3D GLOBE MAP + FUEL STATIONS
 // ==========================================
 let map = null;
 let activeMarkers = [];
+let fuelMarkers = [];
+let showFuelStations = false;
 let currentRouteGeoJSON = null;
 let isMapFullscreen = false;
 
@@ -304,6 +373,115 @@ function renderTripRouteGeoJSON() {
     // Style still loading
   }
 }
+
+function clearFuelStationMarkers() {
+  fuelMarkers.forEach((m) => m.remove());
+  fuelMarkers = [];
+}
+
+async function fetchAndRenderRouteFuelStations() {
+  clearFuelStationMarkers();
+  const points = getAllRoutePoints();
+  if (!map || points.length === 0) {
+    alert("Set a Starting Location or Destination Stop first to find nearby fuel stations!");
+    showFuelStations = false;
+    updateFuelButtonUI();
+    return;
+  }
+
+  const btn = document.getElementById("toggleFuelStationsBtn");
+  btn.textContent = "⏳ Finding Sheds...";
+
+  // Sample up to 3 anchor points (Start, Midpoint, Last Stop)
+  const anchors = [points[0]];
+  if (points.length >= 2) {
+    const last = points[points.length - 1];
+    anchors.push({
+      lat: (points[0].lat + last.lat) / 2,
+      lng: (points[0].lng + last.lng) / 2
+    });
+    anchors.push(last);
+  }
+
+  const foundStations = new Map();
+
+  // Query OpenStreetMap Overpass API for Ceypetco / Lanka IOC fuel stations near anchors
+  try {
+    const aroundClauses = anchors
+      .map((a) => `node["amenity"="fuel"](around:7000,${a.lat},${a.lng});way["amenity"="fuel"](around:7000,${a.lat},${a.lng});`)
+      .join("");
+    const overpassQuery = `[out:json][timeout:12];(${aroundClauses});out center 18;`;
+
+    const res = await fetch("https://overpass-api.de/api/interpreter", {
+      method: "POST",
+      body: overpassQuery
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      (data.elements || []).forEach((el) => {
+        const lat = el.lat || el.center?.lat;
+        const lng = el.lon || el.center?.lon;
+        if (!lat || !lng) return;
+        const brand = el.tags?.brand || el.tags?.operator || "";
+        const name = el.tags?.name || (brand ? `${brand} Filling Station` : "Filling Station (Ceypetco / IOC)");
+        const key = `${lat.toFixed(3)},${lng.toFixed(3)}`;
+        if (!foundStations.has(key)) {
+          foundStations.set(key, { name, lat, lng });
+        }
+      });
+    }
+  } catch (e) {
+    console.warn("Overpass fuel lookup fallback:", e);
+  }
+
+  if (foundStations.size === 0) {
+    alert("No mapped fuel stations found within 7 km of these pins. Try zooming out or checking major towns along the corridor.");
+    showFuelStations = false;
+    updateFuelButtonUI();
+    return;
+  }
+
+  foundStations.forEach((st) => {
+    const el = document.createElement("div");
+    el.innerHTML = `<div style="background:#d97706;color:#fff;border:1.5px solid #fde68a;border-radius:9999px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;font-size:12px;box-shadow:0 3px 10px rgba(217,119,6,0.7);cursor:pointer;">⛽</div>`;
+    const gUrl = `https://www.google.com/maps/search/?api=1&query=${st.lat},${st.lng}`;
+    const marker = new mapboxgl.Marker({ element: el })
+      .setLngLat([st.lng, st.lat])
+      .setPopup(
+        new mapboxgl.Popup({ offset: 14 }).setHTML(
+          `<b>⛽ ${st.name}</b><br/><a href="${gUrl}" target="_blank" style="color:#5eead4;text-decoration:underline;">Open in Google Maps ↗</a>`
+        )
+      )
+      .addTo(map);
+    fuelMarkers.push(marker);
+  });
+
+  updateFuelButtonUI();
+}
+
+function updateFuelButtonUI() {
+  const btn = document.getElementById("toggleFuelStationsBtn");
+  if (!btn) return;
+  if (showFuelStations) {
+    btn.className = "px-2.5 py-1.5 rounded-lg bg-amber-600 text-white border border-amber-300 text-xs font-semibold shadow-lg transition";
+    btn.textContent = `⛽ Fuel Sheds (${fuelMarkers.length})`;
+  } else {
+    btn.className = "px-2.5 py-1.5 rounded-lg bg-slate-950/90 hover:bg-slate-900 backdrop-blur-md border border-amber-500/40 text-amber-300 text-xs font-medium shadow-lg transition";
+    btn.textContent = "⛽ Fuel Sheds";
+  }
+}
+
+document.getElementById("toggleFuelStationsBtn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  showFuelStations = !showFuelStations;
+  if (showFuelStations) {
+    fetchAndRenderRouteFuelStations();
+  } else {
+    clearFuelStationMarkers();
+    updateFuelButtonUI();
+  }
+});
 
 function initMapboxGlobe() {
   if (map) return;
@@ -447,8 +625,12 @@ function getAllRoutePoints() {
   return points;
 }
 
+function getTotalActualExpensesLKR() {
+  return (tripState.expenses || []).reduce((sum, item) => sum + (Number(item.amountLKR) || 0), 0);
+}
+
 function updateSummary() {
-  document.getElementById("headerTripTitle").textContent = tripState.tripName || "Untitled Trip";
+  document.getElementById("sumStatusBadge").textContent = tripState.status || "Draft";
   document.getElementById("sumStartPoint").textContent = tripState.startLocation
     ? `${tripState.startLocation.isHome ? "🏠 " : "🚩 "}${tripState.startLocation.name}`
     : "Not set";
@@ -473,8 +655,21 @@ function updateSummary() {
     : `Est. Route: ${tripState.totalDistanceKm} km`;
   document.getElementById("sumStayCost").textContent = `LKR ${Number(tripState.accommodation.priceLKR).toLocaleString()}`;
 
+  const actualSpent = getTotalActualExpensesLKR();
+  document.getElementById("sumBudgetRatio").textContent =
+    `LKR ${Number(tripState.targetBudgetLKR || 0).toLocaleString()} / LKR ${actualSpent.toLocaleString()}`;
+
   const mobDist = document.getElementById("mobileBarDistance");
   if (mobDist) mobDist.textContent = `${tripState.totalDistanceKm} km`;
+
+  const mobBudget = document.getElementById("mobileBarBudget");
+  if (mobBudget) {
+    mobBudget.textContent = tripState.targetBudgetLKR > 0
+      ? `LKR ${tripState.targetBudgetLKR.toLocaleString()}`
+      : "Not calculated";
+  }
+
+  evaluateSriLankaSafetyAlerts();
 }
 
 // ==========================================
@@ -748,30 +943,39 @@ document.getElementById("pickStartOnMapBtn").addEventListener("click", () => {
 });
 
 // ==========================================
-// Trip Group Type Pills
+// Trip Group Type Pills & Status
 // ==========================================
 const tripTypeBtns = document.querySelectorAll(".trip-type-btn");
 const travelersInput = document.getElementById("travelers");
 
+function syncTripTypeUI() {
+  tripTypeBtns.forEach((b) => {
+    const active = b.dataset.type === tripState.tripType;
+    b.className = active
+      ? "trip-type-btn min-h-[42px] px-2.5 py-2 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition bg-teal-950/80 border-teal-500 text-teal-300 shadow-sm"
+      : "trip-type-btn min-h-[42px] px-2.5 py-2 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200";
+  });
+}
+
 tripTypeBtns.forEach((btn) => {
   btn.addEventListener("click", () => {
-    const selectedType = btn.dataset.type;
-    const defaultPax = Number(btn.dataset.defaultPax) || 1;
-
-    tripTypeBtns.forEach((b) => {
-      b.className = "trip-type-btn min-h-[42px] px-2.5 py-2 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200";
-    });
-    btn.className = "trip-type-btn min-h-[42px] px-2.5 py-2 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition bg-teal-950/80 border-teal-500 text-teal-300 shadow-sm";
-
-    tripState.tripType = selectedType;
-    tripState.travelers = defaultPax;
-    travelersInput.value = defaultPax;
+    tripState.tripType = btn.dataset.type;
+    tripState.travelers = Number(btn.dataset.defaultPax) || 1;
+    travelersInput.value = tripState.travelers;
+    syncTripTypeUI();
+    renderExpenses();
     updateSummary();
   });
 });
 
 travelersInput.addEventListener("input", (e) => {
   tripState.travelers = Math.max(1, Number(e.target.value) || 1);
+  renderExpenses();
+  updateSummary();
+});
+
+document.getElementById("tripStatusSelect").addEventListener("change", (e) => {
+  tripState.status = e.target.value;
   updateSummary();
 });
 
@@ -946,29 +1150,33 @@ vehicleSearchInput.addEventListener("blur", () => {
 
 clearVehicleBtn.addEventListener("click", clearVehicleSelection);
 
+function syncTransportModeUI() {
+  transportCards.forEach((c) => {
+    const active = c.dataset.mode === tripState.transportMode;
+    c.className = active
+      ? "transport-card min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition bg-teal-950/80 border-teal-500 text-teal-300 shadow-sm"
+      : "transport-card min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200";
+  });
+
+  if (tripState.transportMode === "Public Transport") {
+    vehicleModelBox.style.display = "none";
+  } else {
+    vehicleModelBox.style.display = "block";
+    vehicleSearchInput.placeholder = tripState.transportMode === "Motorbike"
+      ? "Search e.g. Bajaj Platina 125, Pulsar N160, MT-15... or type manually"
+      : "Search e.g. Wagon R, Aqua, Vitz, KDH Van... or type manually";
+  }
+  updateVehicleRoutingBadges();
+}
+
 transportCards.forEach((card) => {
   card.addEventListener("click", () => {
     const mode = card.dataset.mode;
-    transportCards.forEach((c) => {
-      c.className = "transport-card min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200";
-    });
-    card.className = "transport-card min-h-[64px] p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition bg-teal-950/80 border-teal-500 text-teal-300 shadow-sm";
-
     if (tripState.transportMode !== mode) {
       clearVehicleSelection();
     }
     tripState.transportMode = mode;
-
-    if (mode === "Public Transport") {
-      vehicleModelBox.style.display = "none";
-    } else {
-      vehicleModelBox.style.display = "block";
-      vehicleSearchInput.placeholder = mode === "Motorbike"
-        ? "Search e.g. Bajaj Platina 125, Pulsar N160, MT-15... or type manually"
-        : "Search e.g. Wagon R, Aqua, Vitz, KDH Van... or type manually";
-    }
-
-    updateVehicleRoutingBadges();
+    syncTransportModeUI();
     updateSummary();
     updateMapAndRoute();
   });
@@ -1054,7 +1262,6 @@ async function updateMapAndRoute() {
   let solved = false;
   const isBike = tripState.transportMode === "Motorbike";
 
-  // 1. Mapbox Single Clean Route (respects Motorbike exclude=motorway)
   if (hasValidMapboxToken() && waypoints.length <= 25) {
     try {
       const profile = isBike ? "mapbox/driving" : (tripState.transportMode === "Car / Van" ? "mapbox/driving-traffic" : "mapbox/driving");
@@ -1082,7 +1289,6 @@ async function updateMapAndRoute() {
     }
   }
 
-  // 2. Fallback to Valhalla OSM
   if (!solved) {
     try {
       const res = await fetch("https://valhalla1.openstreetmap.de/route", {
@@ -1116,6 +1322,10 @@ async function updateMapAndRoute() {
     } catch (e) {
       console.warn("Valhalla loop fallback:", e);
     }
+  }
+
+  if (showFuelStations) {
+    fetchAndRenderRouteFuelStations();
   }
 
   updateSummary();
@@ -1162,7 +1372,6 @@ function renderBucketList() {
   }
 }
 
-// Nearest-Neighbor Auto-Sort for easiest visit sequence from Start Location
 document.getElementById("autoSortStopsBtn").addEventListener("click", () => {
   if (tripState.bucketList.length < 2) {
     alert("Add at least 2 Destination Stops to auto-sort their visit order!");
@@ -1192,7 +1401,6 @@ document.getElementById("autoSortStopsBtn").addEventListener("click", () => {
   renderBucketList();
 });
 
-// Jump directly to Route Finder tab pre-filled with Start -> Stop #1
 document.getElementById("jumpToRouteFinderBtn").addEventListener("click", () => {
   if (tripState.startLocation) {
     routeFinderState.origin = { ...tripState.startLocation };
@@ -1280,10 +1488,567 @@ placeSearchInput.addEventListener("input", () => {
   placeSearchTimer = setTimeout(() => searchPlaces(), 400);
 });
 
-loadSavedHomeLocation();
+// ==========================================
+// On-Trip Live Expense Logger (Actual vs Target)
+// ==========================================
+function renderExpenses() {
+  const listEl = document.getElementById("expenseListContainer");
+  const spentText = document.getElementById("expenseSpentText");
+  const remText = document.getElementById("expenseRemainingText");
+  const progressBar = document.getElementById("expenseProgressBar");
+  const splitBadge = document.getElementById("expenseSplitBadge");
+
+  const expenses = tripState.expenses || [];
+  const totalSpent = getTotalActualExpensesLKR();
+  const pax = Math.max(1, Number(tripState.travelers) || 1);
+  const perPersonSpent = Math.round(totalSpent / pax);
+
+  spentText.textContent = `LKR ${totalSpent.toLocaleString()}`;
+  splitBadge.textContent = `Split: LKR ${perPersonSpent.toLocaleString()} / pax`;
+
+  const target = Number(tripState.targetBudgetLKR) || 0;
+  if (target > 0) {
+    const remaining = target - totalSpent;
+    const pct = Math.min(100, Math.round((totalSpent / target) * 100));
+    progressBar.style.width = `${pct}%`;
+
+    if (remaining >= 0) {
+      remText.textContent = `Remaining: LKR ${remaining.toLocaleString()} (${100 - pct}% left)`;
+      remText.className = "text-teal-400 font-medium";
+      progressBar.className = pct > 85 ? "h-full bg-amber-500 transition-all duration-300" : "h-full bg-teal-500 transition-all duration-300";
+    } else {
+      remText.textContent = `Over Budget by LKR ${Math.abs(remaining).toLocaleString()}!`;
+      remText.className = "text-rose-400 font-semibold";
+      progressBar.className = "h-full bg-rose-500 transition-all duration-300";
+    }
+  } else {
+    progressBar.style.width = totalSpent > 0 ? "35%" : "0%";
+    progressBar.className = "h-full bg-indigo-500 transition-all duration-300";
+    remText.textContent = "Calculate Target Budget above to compare";
+    remText.className = "text-slate-400 font-medium";
+  }
+
+  listEl.innerHTML = "";
+  expenses.forEach((exp, idx) => {
+    const li = document.createElement("li");
+    li.className = "flex items-center justify-between gap-2 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs";
+    li.innerHTML = `
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] text-emerald-300 shrink-0">${exp.category}</span>
+        <span class="text-slate-300 truncate">${exp.note || exp.category}</span>
+      </div>
+      <div class="flex items-center gap-2.5 shrink-0">
+        <span class="font-semibold text-white">LKR ${Number(exp.amountLKR).toLocaleString()}</span>
+        <button type="button" class="text-slate-500 hover:text-rose-400">✕</button>
+      </div>
+    `;
+    li.querySelector("button").addEventListener("click", () => {
+      tripState.expenses.splice(idx, 1);
+      renderExpenses();
+      updateSummary();
+    });
+    listEl.appendChild(li);
+  });
+
+  updateSummary();
+}
+
+document.getElementById("addExpenseBtn").addEventListener("click", () => {
+  const category = document.getElementById("expenseCategoryInput").value;
+  const note = document.getElementById("expenseNoteInput").value.trim();
+  const amount = Number(document.getElementById("expenseAmountInput").value);
+
+  if (!amount || amount <= 0) {
+    alert("Enter a valid LKR amount to log an expense.");
+    return;
+  }
+
+  tripState.expenses.push({
+    id: Date.now().toString(),
+    category,
+    note,
+    amountLKR: Math.round(amount)
+  });
+
+  document.getElementById("expenseNoteInput").value = "";
+  document.getElementById("expenseAmountInput").value = "";
+  renderExpenses();
+});
 
 // ==========================================
-// VIEW 2: DEDICATED POINT-TO-POINT ROUTE CORRIDOR FINDER (OPTION A)
+// Smart Vehicle & Destination-Aware Packing Checklist
+// ==========================================
+function buildSmartPackingItems() {
+  const items = [];
+  const add = (label, category) => {
+    items.push({ id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, label, category, packed: false });
+  };
+
+  // Core Essentials
+  add("NIC / Driving License & Wallet", "Documents");
+  add("Power Bank + Fast Charging Cable", "Tech");
+  add("First-Aid Kit (Panadol, Plasters, Antiseptic)", "Health");
+  add("Refillable Water Bottle (1L+)", "Essentials");
+
+  // Vehicle-Specific Gear
+  if (tripState.transportMode === "Motorbike") {
+    add("Full-Face Helmet & Microfiber Visor Cloth", "Bike Gear");
+    add("Raincoat / Waterproof Jacket & Pant", "Bike Gear");
+    add("Bungee Cords / Cargo Net for Bag", "Bike Gear");
+    add("Bike Revenue License, Insurance & Emission Cert", "Documents");
+    add("Basic Toolkit, Spark Plug & Chain Lube", "Bike Gear");
+  } else if (tripState.transportMode === "Car / Van") {
+    add("Vehicle Revenue License, Insurance & Spare Key", "Documents");
+    add("Phone Dash Mount & Car USB Charger", "Car Gear");
+    add("Spare Tire, Jack & Jumper Cables Check", "Car Gear");
+  } else {
+    add("Compact Daypack & Small Change / Coins for Bus", "Transit");
+    add("Neck Pillow & Earphones", "Transit");
+  }
+
+  // Destination Keyword Awareness
+  const combined = `${tripState.destination} ${tripState.bucketList.map((b) => b.name).join(" ")}`.toLowerCase();
+
+  if (/kataragama|temple|anuradhapura|polonnaruwa|kandy|dalada|kovil|stupa|viharaya|sri pada/.test(combined)) {
+    add("Modest White / Light Clothing (Shoulders & Knees Covered)", "Temple / Culture");
+    add("Thick Socks (For Hot Stone Temple Floors)", "Temple / Culture");
+  }
+
+  if (/yala|wilpattu|udawalawe|safari|park|forest|ella|knuckles|hike|waterfall/.test(combined)) {
+    add("Mosquito Repellent & Leech Socks / Spray", "Nature / Trail");
+    add("Good Grip Hiking Shoes / Sandals", "Nature / Trail");
+    add("Torch / Headlamp", "Nature / Trail");
+  }
+
+  if (/beach|hambantota|mirissa|unawatuna|trincomalee|arugam|jaffna|pasikudah/.test(combined)) {
+    add("Swimwear, Quick-Dry Towel & Sunglasses", "Coast / Beach");
+    add("Sunscreen & Waterproof Phone Pouch", "Coast / Beach");
+  }
+
+  if (tripState.nights >= 1) {
+    add(`Clothes & Undergarments (${tripState.days} Days / ${tripState.nights} Nights)`, "Clothing");
+    add("Toothbrush, Toothpaste & Travel Toiletries", "Toiletries");
+  }
+
+  return items;
+}
+
+function renderPackingList() {
+  const container = document.getElementById("packingListContainer");
+  const emptyMsg = document.getElementById("emptyPackingMsg");
+  const badge = document.getElementById("packingProgressBadge");
+
+  const list = tripState.packingList || [];
+  const packedCount = list.filter((i) => i.packed).length;
+  badge.textContent = `${packedCount} / ${list.length} Packed`;
+  emptyMsg.style.display = list.length > 0 ? "none" : "block";
+
+  container.innerHTML = "";
+  list.forEach((item, idx) => {
+    const row = document.createElement("div");
+    row.className = `flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs transition ${
+      item.packed
+        ? "bg-teal-950/20 border-teal-500/30 text-slate-400"
+        : "bg-slate-950 border-slate-800 text-slate-200"
+    }`;
+
+    row.innerHTML = `
+      <label class="flex items-center gap-2.5 cursor-pointer min-w-0 flex-1">
+        <input type="checkbox" ${item.packed ? "checked" : ""} class="w-4 h-4 accent-teal-500 rounded shrink-0" />
+        <span class="truncate ${item.packed ? "line-through text-slate-500" : ""}">${item.label}</span>
+      </label>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <span class="text-[9px] px-1.5 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-800">${item.category}</span>
+        <button type="button" class="text-slate-500 hover:text-rose-400 px-1">✕</button>
+      </div>
+    `;
+
+    row.querySelector('input[type="checkbox"]').addEventListener("change", (e) => {
+      tripState.packingList[idx].packed = e.target.checked;
+      renderPackingList();
+    });
+
+    row.querySelector("button").addEventListener("click", () => {
+      tripState.packingList.splice(idx, 1);
+      renderPackingList();
+    });
+
+    container.appendChild(row);
+  });
+}
+
+document.getElementById("generatePackingBtn").addEventListener("click", () => {
+  tripState.packingList = buildSmartPackingItems();
+  renderPackingList();
+});
+
+document.getElementById("addCustomPackBtn").addEventListener("click", () => {
+  const input = document.getElementById("customPackInput");
+  const val = input.value.trim();
+  if (!val) return;
+  tripState.packingList.push({
+    id: Date.now().toString(),
+    label: val,
+    category: "Custom",
+    packed: false
+  });
+  input.value = "";
+  renderPackingList();
+});
+
+document.getElementById("customPackInput").addEventListener("keypress", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    document.getElementById("addCustomPackBtn").click();
+  }
+});
+
+// ==========================================
+// WhatsApp Share & Offline A4 PDF Print Card
+// ==========================================
+function buildWhatsAppShareText() {
+  const title = tripState.tripName || `${tripState.destination || "Sri Lanka"} Trip`;
+  const startStr = tripState.startLocation ? tripState.startLocation.name : "Not set";
+  const stopsStr = tripState.bucketList.length > 0
+    ? tripState.bucketList.map((s, i) => `  ${i + 1}. ${s.name}`).join("\n")
+    : "  (No stops added yet)";
+
+  const waypoints = getAllRoutePoints();
+  if (tripState.roundTrip && waypoints.length > 1) waypoints.push(waypoints[0]);
+  const mapsUrl = waypoints.length >= 2
+    ? `https://www.google.com/maps/dir/${waypoints.map((p) => `${p.lat},${p.lng}`).join("/")}`
+    : "";
+
+  const lines = [
+    `🌴 *${title}* — LankaVoyage Plan`,
+    `📅 *Dates:* ${tripState.startDate} (${formatTime12Hour(tripState.departureTime)}) → ${tripState.endDate} (${formatTime12Hour(tripState.returnTime)})`,
+    `👥 *Group:* ${tripState.tripType} (${tripState.travelers} Pax)`,
+    `🏍️ *Transport:* ${tripState.transportMode}${tripState.vehicleModel ? ` (${tripState.vehicleModel})` : ""}`,
+    `🚦 *Start:* ${startStr}`,
+    `📍 *Ordered Stops:*\n${stopsStr}`,
+    `🛣️ *Est. Distance:* ${tripState.totalDistanceKm} km ${tripState.totalDurationText ? `(${tripState.totalDurationText})` : ""}`,
+    `🏨 *Stay:* ${tripState.accommodation.name || "Not set"} (LKR ${Number(tripState.accommodation.priceLKR).toLocaleString()})${tripState.accommodation.contact ? ` • 📞 ${tripState.accommodation.contact}` : ""}`,
+    `💰 *Target Budget:* LKR ${Number(tripState.targetBudgetLKR || 0).toLocaleString()}`,
+    mapsUrl ? `\n🗺️ *Open Full Route in Google Maps:*\n${mapsUrl}` : ""
+  ].filter(Boolean);
+
+  return lines.join("\n");
+}
+
+async function handleCopyForWhatsApp(btnEl) {
+  const text = buildWhatsAppShareText();
+  try {
+    await navigator.clipboard.writeText(text);
+    const orig = btnEl.innerHTML;
+    btnEl.innerHTML = `<span>✅ Copied!</span>`;
+    setTimeout(() => { btnEl.innerHTML = orig; }, 2000);
+  } catch (e) {
+    prompt("Copy this trip plan for WhatsApp:", text);
+  }
+}
+
+document.getElementById("copyWhatsappBtn").addEventListener("click", function () {
+  handleCopyForWhatsApp(this);
+});
+document.getElementById("mobileCopyWaBtn").addEventListener("click", function () {
+  handleCopyForWhatsApp(this);
+});
+
+document.getElementById("printOfflinePdfBtn").addEventListener("click", () => {
+  const printSheet = document.getElementById("printTripSheet");
+  const title = tripState.tripName || `${tripState.destination || "Sri Lanka"} Travel Plan`;
+  const stopsHtml = tripState.bucketList.length > 0
+    ? tripState.bucketList.map((s, i) => `<li><strong>Stop #${i + 1}:</strong> ${s.name} (${s.lat.toFixed(4)}, ${s.lng.toFixed(4)})</li>`).join("")
+    : "<li>No stops listed</li>";
+
+  const scheduleHtml = Array.isArray(tripState.lastTimelineSchedule)
+    ? tripState.lastTimelineSchedule.map((d) => `
+        <div style="margin-bottom:12px;">
+          <h4 style="margin:0 0 4px 0;font-size:13px;font-weight:700;">Day ${d.dayNumber}: ${d.dayTitle}</h4>
+          <ul style="margin:0;padding-left:18px;font-size:12px;">
+            ${d.events.map((ev) => `<li><strong>${ev.time}</strong> — ${ev.placeName} (${ev.tag}): ${ev.description}</li>`).join("")}
+          </ul>
+        </div>
+      `).join("")
+    : "<p style='font-size:12px;color:#475569;'>Timeline not generated yet.</p>";
+
+  const packingHtml = (tripState.packingList || []).length > 0
+    ? tripState.packingList.map((p) => `<span style="display:inline-block;margin:2px 8px 2px 0;font-size:11px;">${p.packed ? "☑" : "☐"} ${p.label}</span>`).join("")
+    : "<span style='font-size:11px;color:#475569;'>No packing items added.</span>";
+
+  printSheet.innerHTML = `
+    <div style="font-family:system-ui,sans-serif;max-width:780px;margin:0 auto;color:#0f172a;">
+      <div style="border-bottom:2px solid #0d9488;padding-bottom:10px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-end;">
+        <div>
+          <h1 style="margin:0;font-size:20px;font-weight:800;">${title}</h1>
+          <p style="margin:3px 0 0 0;font-size:12px;color:#475569;">LankaVoyage Offline Travel Dossier • Emergency: Police 119 | Ambulance 1990</p>
+        </div>
+        <div style="text-align:right;font-size:12px;">
+          <strong>${tripState.days}D / ${tripState.nights}N</strong> • ${tripState.tripType} (${tripState.travelers} Pax)
+        </div>
+      </div>
+
+      <table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:14px;">
+        <tr>
+          <td style="padding:6px;border:1px solid #cbd5e1;"><strong>Start:</strong> ${tripState.startLocation ? tripState.startLocation.name : "Not set"}</td>
+          <td style="padding:6px;border:1px solid #cbd5e1;"><strong>Destination:</strong> ${tripState.destination || "-"}</td>
+        </tr>
+        <tr>
+          <td style="padding:6px;border:1px solid #cbd5e1;"><strong>Dates:</strong> ${tripState.startDate} (${formatTime12Hour(tripState.departureTime)}) → ${tripState.endDate} (${formatTime12Hour(tripState.returnTime)})</td>
+          <td style="padding:6px;border:1px solid #cbd5e1;"><strong>Transport:</strong> ${tripState.transportMode} ${tripState.vehicleModel ? `(${tripState.vehicleModel})` : ""} • ${tripState.totalDistanceKm} km</td>
+        </tr>
+        <tr>
+          <td style="padding:6px;border:1px solid #cbd5e1;"><strong>Stay:</strong> ${tripState.accommodation.name || "-"} (${tripState.accommodation.contact || "No phone"})</td>
+          <td style="padding:6px;border:1px solid #cbd5e1;"><strong>Target Budget:</strong> LKR ${Number(tripState.targetBudgetLKR || 0).toLocaleString()} | <strong>Spent:</strong> LKR ${getTotalActualExpensesLKR().toLocaleString()}</td>
+        </tr>
+      </table>
+
+      <h3 style="font-size:14px;margin:10px 0 6px 0;border-bottom:1px solid #e2e8f0;padding-bottom:3px;">Ordered Route Stops</h3>
+      <ol style="margin:0 0 14px 0;padding-left:20px;font-size:12px;">${stopsHtml}</ol>
+
+      <h3 style="font-size:14px;margin:10px 0 6px 0;border-bottom:1px solid #e2e8f0;padding-bottom:3px;">Day-by-Day Schedule</h3>
+      ${scheduleHtml}
+
+      <h3 style="font-size:14px;margin:10px 0 6px 0;border-bottom:1px solid #e2e8f0;padding-bottom:3px;">Packing Checklist</h3>
+      <div>${packingHtml}</div>
+    </div>
+  `;
+
+  window.print();
+});
+
+// ==========================================
+// SAVE, LOAD, DUPLICATE & DELETE TRIPS ("My Trips" Dashboard)
+// ==========================================
+function getSavedTrips() {
+  try {
+    const raw = localStorage.getItem(TRIPS_STORAGE_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function setSavedTrips(list) {
+  try {
+    localStorage.setItem(TRIPS_STORAGE_KEY, JSON.stringify(list));
+  } catch (e) {
+    alert("Could not save trip to browser storage.");
+  }
+  updateSavedTripsBadge();
+}
+
+function updateSavedTripsBadge() {
+  const badge = document.getElementById("savedTripsCountBadge");
+  if (badge) badge.textContent = getSavedTrips().length;
+}
+
+function saveCurrentTrip() {
+  const trips = getSavedTrips();
+  if (!tripState.id) {
+    tripState.id = `trip_${Date.now()}`;
+  }
+  if (!tripState.tripName.trim()) {
+    tripState.tripName = tripState.destination.trim()
+      ? `${tripState.destination.trim()} Trip`
+      : `Sri Lanka Trip (${tripState.startDate || "Draft"})`;
+    document.getElementById("tripName").value = tripState.tripName;
+  }
+
+  const snapshot = {
+    ...JSON.parse(JSON.stringify(tripState)),
+    updatedAt: new Date().toISOString()
+  };
+
+  const existingIdx = trips.findIndex((t) => t.id === tripState.id);
+  if (existingIdx >= 0) {
+    trips[existingIdx] = snapshot;
+  } else {
+    trips.unshift(snapshot);
+  }
+
+  setSavedTrips(trips);
+  updateSummary();
+
+  const headerLabel = document.getElementById("saveTripHeaderLabel");
+  if (headerLabel) {
+    headerLabel.textContent = "Saved!";
+    setTimeout(() => { headerLabel.textContent = "Save Trip"; }, 1800);
+  }
+}
+
+document.getElementById("saveTripHeaderBtn").addEventListener("click", saveCurrentTrip);
+document.getElementById("saveTripSidebarBtn").addEventListener("click", saveCurrentTrip);
+
+function resetToNewBlankTrip() {
+  tripState = createDefaultTripState();
+  initDefaultDates();
+  loadSavedHomeLocation();
+  applyTripStateToDOM();
+  switchWorkspaceTab("tripPlanner");
+}
+
+document.getElementById("newTripHeaderBtn").addEventListener("click", resetToNewBlankTrip);
+document.getElementById("myTripsCreateNewBtn").addEventListener("click", resetToNewBlankTrip);
+
+function applyTripStateToDOM() {
+  document.getElementById("tripName").value = tripState.tripName || "";
+  document.getElementById("destination").value = tripState.destination || "";
+  document.getElementById("tripStatusSelect").value = tripState.status || "Draft";
+  document.getElementById("travelers").value = tripState.travelers || 2;
+  document.getElementById("startDate").value = tripState.startDate || "";
+  document.getElementById("departureTime").value = tripState.departureTime || "06:00";
+  document.getElementById("endDate").value = tripState.endDate || "";
+  document.getElementById("returnTime").value = tripState.returnTime || "20:00";
+  document.getElementById("roundTripCheck").checked = tripState.roundTrip !== false;
+
+  document.getElementById("stayName").value = tripState.accommodation?.name || "";
+  document.getElementById("stayPrice").value = tripState.accommodation?.priceLKR || 0;
+  document.getElementById("stayContact").value = tripState.accommodation?.contact || "";
+
+  if (tripState.vehicleModel) {
+    vehicleSearchInput.value = tripState.vehicleModel;
+    clearVehicleBtn.classList.remove("hidden");
+    selectedVehiclePill.classList.remove("hidden");
+    document.getElementById("pillVehicleName").textContent = tripState.vehicleModel;
+    document.getElementById("pillVehicleYear").textContent = tripState.vehicleSpecs?.year ? `(${tripState.vehicleSpecs.year})` : "";
+    document.getElementById("pillVehicleSpecs").innerHTML = tripState.vehicleSpecs
+      ? `<span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-teal-300">Tank: ${tripState.vehicleSpecs.tankCapacityLiters}L</span><span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-indigo-300">~${tripState.vehicleSpecs.fuelEconomyKmPerL} km/L</span>`
+      : "";
+  } else {
+    clearVehicleSelection();
+  }
+
+  syncTripTypeUI();
+  syncTransportModeUI();
+  calculateDuration();
+  renderStartLocationUI();
+  renderBucketList();
+  renderExpenses();
+  renderPackingList();
+
+  if (tripState.lastBudgetData) {
+    renderBudgetDataToUI(tripState.lastBudgetData);
+  } else {
+    document.getElementById("aiBudgetResult").classList.add("hidden");
+  }
+
+  if (tripState.lastTimelineSchedule) {
+    renderTimelineScheduleToUI(tripState.lastTimelineSchedule);
+  } else {
+    document.getElementById("fullRouteBanner").classList.add("hidden");
+    document.getElementById("timelineContainer").innerHTML =
+      `<p class="text-xs text-slate-500 italic">Set your Starting Location, add Destination Stops in order, and click Generate Timeline.</p>`;
+  }
+
+  updateSummary();
+}
+
+function renderMyTripsDashboard() {
+  const grid = document.getElementById("myTripsGrid");
+  const emptyMsg = document.getElementById("emptyMyTripsMsg");
+  const allTrips = getSavedTrips();
+
+  const filtered = activeMyTripsFilter === "All"
+    ? allTrips
+    : allTrips.filter((t) => (t.status || "Draft") === activeMyTripsFilter);
+
+  grid.innerHTML = "";
+  emptyMsg.style.display = filtered.length === 0 ? "block" : "none";
+
+  filtered.forEach((t) => {
+    const spent = (t.expenses || []).reduce((s, e) => s + (Number(e.amountLKR) || 0), 0);
+    const statusCls = t.status === "Completed"
+      ? "bg-emerald-950 text-emerald-300 border-emerald-500/30"
+      : t.status === "Upcoming"
+        ? "bg-indigo-950 text-indigo-300 border-indigo-500/30"
+        : "bg-slate-800 text-slate-300 border-slate-700";
+
+    const card = document.createElement("div");
+    card.className = "bg-slate-950 border border-slate-800 hover:border-teal-500/40 rounded-xl p-4 flex flex-col justify-between gap-3 transition";
+    card.innerHTML = `
+      <div>
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusCls}">${t.status || "Draft"}</span>
+          <span class="text-[11px] text-slate-500">${t.days || 1}D / ${t.nights || 0}N • ${t.transportMode}</span>
+        </div>
+        <h3 class="text-sm font-bold text-white truncate">${t.tripName || "Untitled Trip"}</h3>
+        <p class="text-xs text-teal-400 mt-0.5 truncate">📍 ${t.destination || "Sri Lanka"} (${(t.bucketList || []).length} stops)</p>
+        <div class="mt-2.5 pt-2.5 border-t border-slate-800/80 grid grid-cols-2 gap-2 text-[11px]">
+          <div>
+            <span class="text-slate-500 block">Distance</span>
+            <span class="text-slate-200 font-semibold">${t.totalDistanceKm || 0} km</span>
+          </div>
+          <div>
+            <span class="text-slate-500 block">Target / Spent</span>
+            <span class="text-emerald-300 font-semibold">LKR ${(t.targetBudgetLKR || 0).toLocaleString()} / ${spent.toLocaleString()}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 pt-2 border-t border-slate-800/80">
+        <button type="button" data-action="open"
+          class="flex-1 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold transition">
+          Open & Edit
+        </button>
+        <button type="button" data-action="duplicate" title="Duplicate Trip"
+          class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs">
+          📋
+        </button>
+        <button type="button" data-action="delete" title="Delete Trip"
+          class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-rose-950 border border-slate-700 text-rose-400 text-xs">
+          🗑️
+        </button>
+      </div>
+    `;
+
+    card.querySelector('[data-action="open"]').addEventListener("click", () => {
+      tripState = JSON.parse(JSON.stringify(t));
+      applyTripStateToDOM();
+      switchWorkspaceTab("tripPlanner");
+    });
+
+    card.querySelector('[data-action="duplicate"]').addEventListener("click", () => {
+      const list = getSavedTrips();
+      const copy = {
+        ...JSON.parse(JSON.stringify(t)),
+        id: `trip_${Date.now()}`,
+        tripName: `${t.tripName || "Trip"} (Copy)`,
+        status: "Draft",
+        updatedAt: new Date().toISOString()
+      };
+      list.unshift(copy);
+      setSavedTrips(list);
+      renderMyTripsDashboard();
+    });
+
+    card.querySelector('[data-action="delete"]').addEventListener("click", () => {
+      if (!confirm(`Delete "${t.tripName || "this trip"}"?`)) return;
+      const updated = getSavedTrips().filter((item) => item.id !== t.id);
+      setSavedTrips(updated);
+      renderMyTripsDashboard();
+    });
+
+    grid.appendChild(card);
+  });
+}
+
+document.querySelectorAll(".my-trip-filter").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    activeMyTripsFilter = btn.dataset.tripFilter;
+    document.querySelectorAll(".my-trip-filter").forEach((b) => {
+      const active = b.dataset.tripFilter === activeMyTripsFilter;
+      b.className = active
+        ? "my-trip-filter px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition shrink-0"
+        : "my-trip-filter px-3.5 py-1.5 rounded-lg text-xs font-medium bg-slate-950 border border-slate-800 text-slate-400 hover:text-white transition shrink-0";
+    });
+    renderMyTripsDashboard();
+  });
+});
+
+// ==========================================
+// VIEW 2: DEDICATED POINT-TO-POINT ROUTE CORRIDOR FINDER
 // ==========================================
 let rfMap = null;
 let rfMarkers = [];
@@ -1451,8 +2216,6 @@ function renderRfOptionCards() {
     grid.appendChild(card);
   });
 
-  // Update Google Maps Turn-by-Turn Navigation Link with an intermediate midpoint from the selected route geometry
-  // so Google Maps follows the exact corridor chosen!
   const chosen = routeFinderState.routes[routeFinderState.selectedIndex];
   const o = routeFinderState.origin;
   const d = routeFinderState.destination;
@@ -1520,7 +2283,6 @@ async function computeCorridorAlternatives() {
   const isBike = routeFinderState.mode === "Motorbike";
   let found = null;
 
-  // 1. Mapbox Directions with alternatives=true & vehicle exclusions
   if (hasValidMapboxToken()) {
     const token = MAPBOX_ACCESS_TOKEN.trim();
     const urls = isBike
@@ -1557,7 +2319,6 @@ async function computeCorridorAlternatives() {
     }
   }
 
-  // 2. Fallback to OpenStreetMap Valhalla (motorcycle costing + 2 alternates)
   if (!found || found.length === 0) {
     try {
       const res = await fetch("https://valhalla1.openstreetmap.de/route", {
@@ -1662,7 +2423,6 @@ function syncTripToRouteFinderIfEmpty() {
   if (changed) syncRouteFinderUIAndSearch();
 }
 
-// Wire Route Finder Buttons
 document.getElementById("rfSyncTripBtn").addEventListener("click", () => {
   if (tripState.startLocation) routeFinderState.origin = { ...tripState.startLocation };
   if (tripState.bucketList.length > 0) routeFinderState.destination = { ...tripState.bucketList[0] };
@@ -1833,8 +2593,6 @@ returnTimeInput.addEventListener("change", (e) => {
   tripState.returnTime = e.target.value || "20:00";
   updateSummary();
 });
-
-initDefaultDates();
 
 // ==========================================
 // AI FEATURE 1: Area Places Explorer
@@ -2150,6 +2908,64 @@ window.applySuggestedStay = function(name, totalPrice) {
 // ==========================================
 // AI FEATURE 2: Deterministic Budget & Fuel
 // ==========================================
+function renderBudgetDataToUI(data) {
+  document.getElementById("aiBudgetResult").classList.remove("hidden");
+
+  tripState.targetBudgetLKR = Number(data.recommendedTargetLKR) || 0;
+  tripState.lastBudgetData = data;
+
+  const formattedTarget = `LKR ${tripState.targetBudgetLKR.toLocaleString()}`;
+  document.getElementById("resTarget").textContent = formattedTarget;
+  document.getElementById("resSubtotal").textContent = `LKR ${data.subtotalLKR.toLocaleString()}`;
+  document.getElementById("resPerPerson").textContent = `LKR ${data.perPersonLKR.toLocaleString()} / person`;
+
+  const vt = data.vehicleTelemetry;
+  const tankGrid = document.getElementById("tankStatsGrid");
+  const refuelBadge = document.getElementById("resRefuelBadge");
+
+  if (vt.isPrivateVehicle) {
+    tankGrid.style.display = "grid";
+    refuelBadge.style.display = "inline-block";
+    document.getElementById("resFuelSpecs").textContent =
+      `${vt.vehicleName} • Est. ${vt.fuelEconomyKmPerL} km/L • Tank: ${vt.tankCapacityLiters}L (${vt.fuelType} @ LKR ${vt.fuelPricePerLiterLKR}/L)`;
+    document.getElementById("resLitersNeeded").textContent = `${vt.litersNeeded} L`;
+    document.getElementById("resTanksNeeded").textContent = `${vt.tanksNeeded}x`;
+    document.getElementById("resMaxRange").textContent = `${vt.maxRangePerTankKm} km`;
+
+    if (vt.refuelNeeded) {
+      refuelBadge.textContent = "⚠️ Refuel Stop Needed";
+      refuelBadge.className = "px-2 py-0.5 rounded text-[11px] font-medium bg-amber-950 text-amber-300 border border-amber-500/30";
+    } else {
+      refuelBadge.textContent = "✅ 1 Full Tank Enough";
+      refuelBadge.className = "px-2 py-0.5 rounded text-[11px] font-medium bg-teal-950 text-teal-300 border border-teal-500/30";
+    }
+  } else {
+    tankGrid.style.display = "none";
+    refuelBadge.style.display = "none";
+    document.getElementById("resFuelSpecs").textContent = vt.note;
+  }
+
+  const b = data.breakdown;
+  document.getElementById("resTransport").textContent = `LKR ${b.transportLKR.toLocaleString()}`;
+  document.getElementById("resStay").textContent = `LKR ${b.accommodationLKR.toLocaleString()}`;
+  document.getElementById("resMainMeals").textContent = `LKR ${b.mainMealsLKR.toLocaleString()}`;
+  document.getElementById("resSnacks").textContent = `LKR ${b.snacksSupermarketLKR.toLocaleString()}`;
+  document.getElementById("resTickets").textContent = `LKR ${b.ticketsAndActivitiesLKR.toLocaleString()}`;
+  document.getElementById("resMisc").textContent = `LKR ${b.miscAndPharmacyLKR.toLocaleString()}`;
+  document.getElementById("resBuffer").textContent = `LKR ${b.emergencyBufferLKR.toLocaleString()}`;
+
+  const tipsList = document.getElementById("resTips");
+  tipsList.innerHTML = "";
+  (data.tips || []).forEach(tip => {
+    const li = document.createElement("li");
+    li.textContent = tip;
+    tipsList.appendChild(li);
+  });
+
+  renderExpenses();
+  updateSummary();
+}
+
 const calcBtn = document.getElementById("calculateBudgetBtn");
 calcBtn.addEventListener("click", async () => {
   const allPoints = getAllRoutePoints();
@@ -2174,58 +2990,7 @@ calcBtn.addEventListener("click", async () => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Server error");
 
-    document.getElementById("aiBudgetResult").classList.remove("hidden");
-
-    const formattedTarget = `LKR ${data.recommendedTargetLKR.toLocaleString()}`;
-    document.getElementById("resTarget").textContent = formattedTarget;
-    document.getElementById("resSubtotal").textContent = `LKR ${data.subtotalLKR.toLocaleString()}`;
-    document.getElementById("resPerPerson").textContent = `LKR ${data.perPersonLKR.toLocaleString()} / person`;
-
-    const mobBudget = document.getElementById("mobileBarBudget");
-    if (mobBudget) mobBudget.textContent = formattedTarget;
-
-    const vt = data.vehicleTelemetry;
-    const tankGrid = document.getElementById("tankStatsGrid");
-    const refuelBadge = document.getElementById("resRefuelBadge");
-
-    if (vt.isPrivateVehicle) {
-      tankGrid.style.display = "grid";
-      refuelBadge.style.display = "inline-block";
-      document.getElementById("resFuelSpecs").textContent =
-        `${vt.vehicleName} • Est. ${vt.fuelEconomyKmPerL} km/L • Tank: ${vt.tankCapacityLiters}L (${vt.fuelType} @ LKR ${vt.fuelPricePerLiterLKR}/L)`;
-      document.getElementById("resLitersNeeded").textContent = `${vt.litersNeeded} L`;
-      document.getElementById("resTanksNeeded").textContent = `${vt.tanksNeeded}x`;
-      document.getElementById("resMaxRange").textContent = `${vt.maxRangePerTankKm} km`;
-
-      if (vt.refuelNeeded) {
-        refuelBadge.textContent = "⚠️ Refuel Stop Needed";
-        refuelBadge.className = "px-2 py-0.5 rounded text-[11px] font-medium bg-amber-950 text-amber-300 border border-amber-500/30";
-      } else {
-        refuelBadge.textContent = "✅ 1 Full Tank Enough";
-        refuelBadge.className = "px-2 py-0.5 rounded text-[11px] font-medium bg-teal-950 text-teal-300 border border-teal-500/30";
-      }
-    } else {
-      tankGrid.style.display = "none";
-      refuelBadge.style.display = "none";
-      document.getElementById("resFuelSpecs").textContent = vt.note;
-    }
-
-    const b = data.breakdown;
-    document.getElementById("resTransport").textContent = `LKR ${b.transportLKR.toLocaleString()}`;
-    document.getElementById("resStay").textContent = `LKR ${b.accommodationLKR.toLocaleString()}`;
-    document.getElementById("resMainMeals").textContent = `LKR ${b.mainMealsLKR.toLocaleString()}`;
-    document.getElementById("resSnacks").textContent = `LKR ${b.snacksSupermarketLKR.toLocaleString()}`;
-    document.getElementById("resTickets").textContent = `LKR ${b.ticketsAndActivitiesLKR.toLocaleString()}`;
-    document.getElementById("resMisc").textContent = `LKR ${b.miscAndPharmacyLKR.toLocaleString()}`;
-    document.getElementById("resBuffer").textContent = `LKR ${b.emergencyBufferLKR.toLocaleString()}`;
-
-    const tipsList = document.getElementById("resTips");
-    tipsList.innerHTML = "";
-    data.tips.forEach(tip => {
-      const li = document.createElement("li");
-      li.textContent = tip;
-      tipsList.appendChild(li);
-    });
+    renderBudgetDataToUI(data);
   } catch (err) {
     alert("Error: " + err.message);
   } finally {
@@ -2256,6 +3021,87 @@ function getTagBadgeClasses(tag) {
   return "bg-amber-950/70 text-amber-300 border-amber-500/30";
 }
 
+function renderTimelineScheduleToUI(schedule) {
+  tripState.lastTimelineSchedule = schedule;
+
+  const allPoints = getAllRoutePoints();
+  const waypoints = [...allPoints];
+  if (tripState.roundTrip && waypoints.length > 1) {
+    waypoints.push(allPoints[0]);
+  }
+  if (waypoints.length >= 2) {
+    const dirCoords = waypoints.map(p => `${p.lat},${p.lng}`).join("/");
+    openFullGoogleMapsLink.href = `https://www.google.com/maps/dir/${dirCoords}`;
+    fullRouteBanner.classList.remove("hidden");
+  }
+
+  timelineContainer.innerHTML = "";
+  let previousStop = null;
+
+  schedule.forEach((dayObj) => {
+    const dateLabel = getFormattedDateForDay(tripState.startDate, dayObj.dayNumber - 1);
+    const dayWrapper = document.createElement("div");
+    dayWrapper.className = "space-y-3";
+
+    dayWrapper.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="px-2.5 py-0.5 rounded-md bg-teal-600 text-white text-xs font-bold shrink-0">Day ${dayObj.dayNumber}</span>
+          <h3 class="text-xs sm:text-sm font-semibold text-white truncate">${dayObj.dayTitle}</h3>
+        </div>
+        <span class="text-[11px] sm:text-xs text-slate-400 shrink-0">${dateLabel}</span>
+      </div>
+    `;
+
+    const eventsList = document.createElement("div");
+    eventsList.className = "relative border-l-2 border-slate-800 ml-2.5 sm:ml-3 pl-4 sm:pl-5 space-y-3.5 sm:space-y-4 py-1";
+
+    dayObj.events.forEach((ev) => {
+      const hasCoords = ev.lat && ev.lng && (ev.lat !== 0 || ev.lng !== 0);
+      const queryParam = hasCoords ? `${ev.lat},${ev.lng}` : encodeURIComponent(`${ev.placeName}, Sri Lanka`);
+
+      const placeMapUrl = `https://www.google.com/maps/search/?api=1&query=${queryParam}`;
+      const originParam = previousStop ? `&origin=${previousStop}` : "";
+      const directionsUrl = `https://www.google.com/maps/dir/?api=1${originParam}&destination=${queryParam}`;
+
+      previousStop = queryParam;
+
+      const itemEl = document.createElement("div");
+      itemEl.className = "relative bg-slate-950 border border-slate-800/90 rounded-xl p-3 sm:p-3.5 hover:border-slate-700 transition";
+      itemEl.innerHTML = `
+        <span class="absolute -left-[23px] sm:-left-[27px] top-4 w-3 h-3 rounded-full bg-teal-400 ring-4 ring-slate-900"></span>
+
+        <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-[11px] sm:text-xs font-bold text-teal-400 bg-teal-950/60 px-2 py-0.5 rounded shrink-0">${ev.time}</span>
+            <h4 class="text-xs sm:text-sm font-semibold text-white">${ev.placeName}</h4>
+          </div>
+          <span class="text-[10px] px-2 py-0.5 rounded border font-medium ${getTagBadgeClasses(ev.tag)}">
+            ${ev.tag}
+          </span>
+        </div>
+
+        <p class="text-xs text-slate-400 leading-relaxed mb-3">${ev.description}</p>
+
+        <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/70">
+          <a href="${placeMapUrl}" target="_blank" rel="noopener noreferrer"
+            class="flex-1 sm:flex-initial justify-center inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-2 sm:py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-teal-300 border border-slate-700 transition">
+            📍 Google Maps Pin ↗
+          </a>
+          <a href="${directionsUrl}" target="_blank" rel="noopener noreferrer"
+            class="flex-1 sm:flex-initial justify-center inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-2 sm:py-1 rounded-md bg-indigo-950/70 hover:bg-indigo-900/70 text-indigo-300 border border-indigo-500/30 transition">
+            🧭 Directions ↗
+          </a>
+        </div>
+      `;
+      eventsList.appendChild(itemEl);
+    });
+
+    dayWrapper.appendChild(eventsList);
+    timelineContainer.appendChild(dayWrapper);
+  });
+}
+
 timelineBtn.addEventListener("click", async () => {
   const allPoints = getAllRoutePoints();
   if (allPoints.length < 2) {
@@ -2281,79 +3127,7 @@ timelineBtn.addEventListener("click", async () => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Server error");
 
-    const waypoints = [...allPoints];
-    if (tripState.roundTrip) {
-      waypoints.push(allPoints[0]);
-    }
-    const dirCoords = waypoints.map(p => `${p.lat},${p.lng}`).join("/");
-    openFullGoogleMapsLink.href = `https://www.google.com/maps/dir/${dirCoords}`;
-    fullRouteBanner.classList.remove("hidden");
-
-    timelineContainer.innerHTML = "";
-    let previousStop = null;
-
-    data.schedule.forEach((dayObj) => {
-      const dateLabel = getFormattedDateForDay(tripState.startDate, dayObj.dayNumber - 1);
-      const dayWrapper = document.createElement("div");
-      dayWrapper.className = "space-y-3";
-
-      dayWrapper.innerHTML = `
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
-          <div class="flex items-center gap-2 min-w-0">
-            <span class="px-2.5 py-0.5 rounded-md bg-teal-600 text-white text-xs font-bold shrink-0">Day ${dayObj.dayNumber}</span>
-            <h3 class="text-xs sm:text-sm font-semibold text-white truncate">${dayObj.dayTitle}</h3>
-          </div>
-          <span class="text-[11px] sm:text-xs text-slate-400 shrink-0">${dateLabel}</span>
-        </div>
-      `;
-
-      const eventsList = document.createElement("div");
-      eventsList.className = "relative border-l-2 border-slate-800 ml-2.5 sm:ml-3 pl-4 sm:pl-5 space-y-3.5 sm:space-y-4 py-1";
-
-      dayObj.events.forEach((ev) => {
-        const hasCoords = ev.lat && ev.lng && (ev.lat !== 0 || ev.lng !== 0);
-        const queryParam = hasCoords ? `${ev.lat},${ev.lng}` : encodeURIComponent(`${ev.placeName}, Sri Lanka`);
-
-        const placeMapUrl = `https://www.google.com/maps/search/?api=1&query=${queryParam}`;
-        const originParam = previousStop ? `&origin=${previousStop}` : "";
-        const directionsUrl = `https://www.google.com/maps/dir/?api=1${originParam}&destination=${queryParam}`;
-
-        previousStop = queryParam;
-
-        const itemEl = document.createElement("div");
-        itemEl.className = "relative bg-slate-950 border border-slate-800/90 rounded-xl p-3 sm:p-3.5 hover:border-slate-700 transition";
-        itemEl.innerHTML = `
-          <span class="absolute -left-[23px] sm:-left-[27px] top-4 w-3 h-3 rounded-full bg-teal-400 ring-4 ring-slate-900"></span>
-
-          <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="text-[11px] sm:text-xs font-bold text-teal-400 bg-teal-950/60 px-2 py-0.5 rounded shrink-0">${ev.time}</span>
-              <h4 class="text-xs sm:text-sm font-semibold text-white">${ev.placeName}</h4>
-            </div>
-            <span class="text-[10px] px-2 py-0.5 rounded border font-medium ${getTagBadgeClasses(ev.tag)}">
-              ${ev.tag}
-            </span>
-          </div>
-
-          <p class="text-xs text-slate-400 leading-relaxed mb-3">${ev.description}</p>
-
-          <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/70">
-            <a href="${placeMapUrl}" target="_blank" rel="noopener noreferrer"
-              class="flex-1 sm:flex-initial justify-center inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-2 sm:py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-teal-300 border border-slate-700 transition">
-              📍 Google Maps Pin ↗
-            </a>
-            <a href="${directionsUrl}" target="_blank" rel="noopener noreferrer"
-              class="flex-1 sm:flex-initial justify-center inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-2 sm:py-1 rounded-md bg-indigo-950/70 hover:bg-indigo-900/70 text-indigo-300 border border-indigo-500/30 transition">
-              🧭 Directions ↗
-            </a>
-          </div>
-        `;
-        eventsList.appendChild(itemEl);
-      });
-
-      dayWrapper.appendChild(eventsList);
-      timelineContainer.appendChild(dayWrapper);
-    });
+    renderTimelineScheduleToUI(data.schedule);
   } catch (err) {
     alert("Error: " + err.message);
   } finally {
@@ -2373,16 +3147,16 @@ const stayPriceInput = document.getElementById("stayPrice");
 
 paidStayTab.addEventListener("click", () => {
   tripState.accommodation.type = "Paid";
-  paidStayTab.className = "flex-1 sm:flex-initial px-3 py-1.5 rounded-md bg-teal-600 text-white font-medium transition";
-  freeStayTab.className = "flex-1 sm:flex-initial px-3 py-1.5 rounded-md text-slate-400 hover:text-white transition";
+  paidStayTab.className = "px-3 py-1 rounded-md bg-teal-600 text-white font-medium transition";
+  freeStayTab.className = "px-3 py-1 rounded-md text-slate-400 hover:text-white transition";
   stayPriceInput.disabled = false;
   updateSummary();
 });
 
 freeStayTab.addEventListener("click", () => {
   tripState.accommodation.type = "Friend's Place";
-  freeStayTab.className = "flex-1 sm:flex-initial px-3 py-1.5 rounded-md bg-teal-600 text-white font-medium transition";
-  paidStayTab.className = "flex-1 sm:flex-initial px-3 py-1.5 rounded-md text-slate-400 hover:text-white transition";
+  freeStayTab.className = "px-3 py-1 rounded-md bg-teal-600 text-white font-medium transition";
+  paidStayTab.className = "px-3 py-1 rounded-md text-slate-400 hover:text-white transition";
   stayPriceInput.value = 0;
   stayPriceInput.disabled = true;
   tripState.accommodation.priceLKR = 0;
@@ -2392,3 +3166,10 @@ freeStayTab.addEventListener("click", () => {
 document.getElementById("stayName").addEventListener("input", (e) => { tripState.accommodation.name = e.target.value; });
 stayPriceInput.addEventListener("input", (e) => { tripState.accommodation.priceLKR = Number(e.target.value) || 0; updateSummary(); });
 document.getElementById("stayContact").addEventListener("input", (e) => { tripState.accommodation.contact = e.target.value; });
+
+// Initialize App State on Boot
+initDefaultDates();
+loadSavedHomeLocation();
+updateSavedTripsBadge();
+renderExpenses();
+renderPackingList();
