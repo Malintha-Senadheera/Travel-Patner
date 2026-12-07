@@ -72,7 +72,8 @@ function createDefaultTripState() {
     totalDistanceKm: 0,
     totalDurationText: "",
     startLocation: null,
-    bucketList: [],     // [{ name, lat, lng }]
+    syncedCorridor: null, // { routeNumber, viaSummary, distanceKm, durationSec, durationText, geometry, origin, destination, mode, midWaypoint }
+    bucketList: [],       // [{ name, lat, lng }]
     accommodation: {
       type: "Paid",
       name: "",
@@ -82,8 +83,8 @@ function createDefaultTripState() {
     targetBudgetLKR: 0,
     lastBudgetData: null,
     lastTimelineSchedule: null,
-    expenses: [],       // [{ id, category, note, amountLKR }]
-    packingList: []     // [{ id, label, category, packed }]
+    expenses: [],         // [{ id, category, note, amountLKR }]
+    packingList: []       // [{ id, label, category, packed }]
   };
 }
 
@@ -235,6 +236,11 @@ function haversineKm(lat1, lng1, lat2, lng2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function isSameCoordPoint(a, b) {
+  if (!a || !b) return false;
+  return haversineKm(a.lat, a.lng, b.lat, b.lng) < 0.3;
+}
+
 // ==========================================
 // Top Navigation Tab Switcher (Planner <-> Routes <-> My Trips)
 // ==========================================
@@ -298,22 +304,18 @@ function evaluateSriLankaSafetyAlerts() {
 
   const advisories = [];
 
-  // Wildlife / Elephant Corridors
   if (/kataragama|yala|hambantota|udawalawe|habarana|sigiriya|wilpattu|buttala|tanamalwila|wasgamuwa|minneriya|kaudulla/.test(combinedNames)) {
     advisories.push("Elephant Crossing Zone: Avoid driving near park boundaries (e.g. Buttala–Kataragama / Habarana) after 5:30 PM.");
   }
 
-  // Hill Country / Mist & Hairpins
   if (/ella|nuwara eliya|haputale|knuckles|hatton|adams peak|sri pada|bandarawela|horton/.test(combinedNames)) {
     advisories.push("Hill Country Terrain: Expect dense afternoon mist, steep hairpins, and wet roads—use lower gears on descents.");
   }
 
-  // Motorbike Expressway Rule
   if (tripState.transportMode === "Motorbike" && tripState.totalDistanceKm > 60) {
     advisories.push("Motorbike Rule: Southern (E01), Katunayake (E03), and Central Expressways prohibit motorbikes—A/B highways selected.");
   }
 
-  // Long Distance Fatigue Check
   if (tripState.totalDistanceKm > 220 && tripState.days === 1) {
     advisories.push(`High Daily Mileage (${tripState.totalDistanceKm} km in 1 day): Plan 15-minute hydration breaks every 90 km.`);
   }
@@ -392,20 +394,22 @@ async function fetchAndRenderRouteFuelStations() {
   const btn = document.getElementById("toggleFuelStationsBtn");
   btn.textContent = "⏳ Finding Sheds...";
 
-  // Sample up to 3 anchor points (Start, Midpoint, Last Stop)
   const anchors = [points[0]];
-  if (points.length >= 2) {
+  if (tripState.syncedCorridor?.midWaypoint) {
+    anchors.push(tripState.syncedCorridor.midWaypoint);
+  } else if (points.length >= 2) {
     const last = points[points.length - 1];
     anchors.push({
       lat: (points[0].lat + last.lat) / 2,
       lng: (points[0].lng + last.lng) / 2
     });
-    anchors.push(last);
+  }
+  if (points.length >= 2) {
+    anchors.push(points[points.length - 1]);
   }
 
   const foundStations = new Map();
 
-  // Query OpenStreetMap Overpass API for Ceypetco / Lanka IOC fuel stations near anchors
   try {
     const aroundClauses = anchors
       .map((a) => `node["amenity"="fuel"](around:7000,${a.lat},${a.lng});way["amenity"="fuel"](around:7000,${a.lat},${a.lng});`)
@@ -625,6 +629,26 @@ function getAllRoutePoints() {
   return points;
 }
 
+function getOrderedNavigationWaypoints() {
+  const allPoints = getAllRoutePoints();
+  if (allPoints.length < 2) return allPoints;
+
+  const waypoints = [allPoints[0]];
+  if (tripState.syncedCorridor?.midWaypoint) {
+    waypoints.push(tripState.syncedCorridor.midWaypoint);
+  }
+  for (let i = 1; i < allPoints.length; i++) {
+    waypoints.push(allPoints[i]);
+  }
+  if (tripState.roundTrip) {
+    if (tripState.bucketList.length === 1 && tripState.syncedCorridor?.midWaypoint) {
+      waypoints.push(tripState.syncedCorridor.midWaypoint);
+    }
+    waypoints.push(allPoints[0]);
+  }
+  return waypoints;
+}
+
 function getTotalActualExpensesLKR() {
   return (tripState.expenses || []).reduce((sum, item) => sum + (Number(item.amountLKR) || 0), 0);
 }
@@ -651,7 +675,7 @@ function updateSummary() {
     : `${tripState.totalDistanceKm} km`;
   document.getElementById("sumDistance").textContent = distWithTime;
   document.getElementById("routeStatus").textContent = tripState.totalDurationText
-    ? `Est. Loop: ${tripState.totalDistanceKm} km • ${tripState.totalDurationText}`
+    ? `Est. ${tripState.roundTrip ? "Loop" : "One-Way"}: ${tripState.totalDistanceKm} km • ${tripState.totalDurationText}`
     : `Est. Route: ${tripState.totalDistanceKm} km`;
   document.getElementById("sumStayCost").textContent = `LKR ${Number(tripState.accommodation.priceLKR).toLocaleString()}`;
 
@@ -1183,7 +1207,7 @@ transportCards.forEach((card) => {
 });
 
 // ==========================================
-// Trip Planner Clean Single-Route Map & Bucket List + Nearest-Order Auto-Sort
+// Trip Planner Clean Single-Route Map, Synced Corridor & Bucket List
 // ==========================================
 const placeSearchInput = document.getElementById("placeSearchInput");
 const searchPlaceBtn = document.getElementById("searchPlaceBtn");
@@ -1191,6 +1215,26 @@ const searchResultsEl = document.getElementById("searchResults");
 const bucketListEl = document.getElementById("bucketList");
 const emptyBucketMsg = document.getElementById("emptyBucketMsg");
 const bucketToolbar = document.getElementById("bucketToolbar");
+
+function updateSyncedCorridorBanner() {
+  const banner = document.getElementById("syncedCorridorBanner");
+  const label = document.getElementById("syncedCorridorLabel");
+  if (!banner || !label) return;
+
+  const sc = tripState.syncedCorridor;
+  if (sc) {
+    banner.classList.remove("hidden");
+    label.textContent = `Route ${sc.routeNumber} (${sc.viaSummary} • ${sc.distanceKm} km one-way)`;
+  } else {
+    banner.classList.add("hidden");
+  }
+}
+
+document.getElementById("clearSyncedCorridorBtn")?.addEventListener("click", () => {
+  tripState.syncedCorridor = null;
+  updateSyncedCorridorBanner();
+  updateMapAndRoute();
+});
 
 function clearTripMapMarkersAndRoute() {
   activeMarkers.forEach((m) => m.remove());
@@ -1210,6 +1254,19 @@ function clearTripMapMarkersAndRoute() {
 
 async function updateMapAndRoute() {
   clearTripMapMarkersAndRoute();
+
+  // Validate if syncedCorridor still matches current Start, Stop #1, and Transport Mode
+  if (tripState.syncedCorridor) {
+    const sc = tripState.syncedCorridor;
+    const stillMatches =
+      isSameCoordPoint(tripState.startLocation, sc.origin) &&
+      isSameCoordPoint(tripState.bucketList[0], sc.destination) &&
+      tripState.transportMode === sc.mode;
+    if (!stillMatches) {
+      tripState.syncedCorridor = null;
+    }
+  }
+  updateSyncedCorridorBanner();
 
   if (map) {
     if (tripState.startLocation) {
@@ -1251,11 +1308,25 @@ async function updateMapAndRoute() {
     return;
   }
 
-  const waypoints = [...allPoints];
-  if (tripState.roundTrip) {
-    waypoints.push(allPoints[0]);
+  // Fast-path: Exact one-way corridor synced from Route Finder with 1 destination stop
+  if (tripState.syncedCorridor && tripState.bucketList.length === 1 && !tripState.roundTrip) {
+    const sc = tripState.syncedCorridor;
+    tripState.totalDistanceKm = sc.distanceKm;
+    tripState.totalDurationText = sc.durationText;
+    currentRouteGeoJSON = { type: "Feature", geometry: sc.geometry };
+    renderTripRouteGeoJSON();
+
+    if (map && sc.geometry?.coordinates?.length > 0) {
+      const bounds = new mapboxgl.LngLatBounds();
+      sc.geometry.coordinates.forEach((c) => bounds.extend([c[0], c[1]]));
+      map.fitBounds(bounds, { padding: 48, maxZoom: 13 });
+    }
+    if (showFuelStations) fetchAndRenderRouteFuelStations();
+    updateSummary();
+    return;
   }
 
+  const waypoints = getOrderedNavigationWaypoints();
   const coordString = waypoints.map((p) => `${p.lng},${p.lat}`).join(";");
   document.getElementById("routeStatus").textContent = "Calculating loop distance...";
 
@@ -1584,13 +1655,11 @@ function buildSmartPackingItems() {
     items.push({ id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, label, category, packed: false });
   };
 
-  // Core Essentials
   add("NIC / Driving License & Wallet", "Documents");
   add("Power Bank + Fast Charging Cable", "Tech");
   add("First-Aid Kit (Panadol, Plasters, Antiseptic)", "Health");
   add("Refillable Water Bottle (1L+)", "Essentials");
 
-  // Vehicle-Specific Gear
   if (tripState.transportMode === "Motorbike") {
     add("Full-Face Helmet & Microfiber Visor Cloth", "Bike Gear");
     add("Raincoat / Waterproof Jacket & Pant", "Bike Gear");
@@ -1606,7 +1675,6 @@ function buildSmartPackingItems() {
     add("Neck Pillow & Earphones", "Transit");
   }
 
-  // Destination Keyword Awareness
   const combined = `${tripState.destination} ${tripState.bucketList.map((b) => b.name).join(" ")}`.toLowerCase();
 
   if (/kataragama|temple|anuradhapura|polonnaruwa|kandy|dalada|kovil|stupa|viharaya|sri pada/.test(combined)) {
@@ -1713,10 +1781,13 @@ function buildWhatsAppShareText() {
     ? tripState.bucketList.map((s, i) => `  ${i + 1}. ${s.name}`).join("\n")
     : "  (No stops added yet)";
 
-  const waypoints = getAllRoutePoints();
-  if (tripState.roundTrip && waypoints.length > 1) waypoints.push(waypoints[0]);
+  const waypoints = getOrderedNavigationWaypoints();
   const mapsUrl = waypoints.length >= 2
     ? `https://www.google.com/maps/dir/${waypoints.map((p) => `${p.lat},${p.lng}`).join("/")}`
+    : "";
+
+  const corridorNote = tripState.syncedCorridor
+    ? `🧭 *Route Corridor:* Route ${tripState.syncedCorridor.routeNumber} (${tripState.syncedCorridor.viaSummary})`
     : "";
 
   const lines = [
@@ -1725,6 +1796,7 @@ function buildWhatsAppShareText() {
     `👥 *Group:* ${tripState.tripType} (${tripState.travelers} Pax)`,
     `🏍️ *Transport:* ${tripState.transportMode}${tripState.vehicleModel ? ` (${tripState.vehicleModel})` : ""}`,
     `🚦 *Start:* ${startStr}`,
+    corridorNote,
     `📍 *Ordered Stops:*\n${stopsStr}`,
     `🛣️ *Est. Distance:* ${tripState.totalDistanceKm} km ${tripState.totalDurationText ? `(${tripState.totalDurationText})` : ""}`,
     `🏨 *Stay:* ${tripState.accommodation.name || "Not set"} (LKR ${Number(tripState.accommodation.priceLKR).toLocaleString()})${tripState.accommodation.contact ? ` • 📞 ${tripState.accommodation.contact}` : ""}`,
@@ -1776,6 +1848,10 @@ document.getElementById("printOfflinePdfBtn").addEventListener("click", () => {
     ? tripState.packingList.map((p) => `<span style="display:inline-block;margin:2px 8px 2px 0;font-size:11px;">${p.packed ? "☑" : "☐"} ${p.label}</span>`).join("")
     : "<span style='font-size:11px;color:#475569;'>No packing items added.</span>";
 
+  const corridorRow = tripState.syncedCorridor
+    ? `<tr><td colspan="2" style="padding:6px;border:1px solid #cbd5e1;"><strong>Selected Corridor:</strong> Route ${tripState.syncedCorridor.routeNumber} (${tripState.syncedCorridor.viaSummary})</td></tr>`
+    : "";
+
   printSheet.innerHTML = `
     <div style="font-family:system-ui,sans-serif;max-width:780px;margin:0 auto;color:#0f172a;">
       <div style="border-bottom:2px solid #0d9488;padding-bottom:10px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-end;">
@@ -1793,6 +1869,7 @@ document.getElementById("printOfflinePdfBtn").addEventListener("click", () => {
           <td style="padding:6px;border:1px solid #cbd5e1;"><strong>Start:</strong> ${tripState.startLocation ? tripState.startLocation.name : "Not set"}</td>
           <td style="padding:6px;border:1px solid #cbd5e1;"><strong>Destination:</strong> ${tripState.destination || "-"}</td>
         </tr>
+        ${corridorRow}
         <tr>
           <td style="padding:6px;border:1px solid #cbd5e1;"><strong>Dates:</strong> ${tripState.startDate} (${formatTime12Hour(tripState.departureTime)}) → ${tripState.endDate} (${formatTime12Hour(tripState.returnTime)})</td>
           <td style="padding:6px;border:1px solid #cbd5e1;"><strong>Transport:</strong> ${tripState.transportMode} ${tripState.vehicleModel ? `(${tripState.vehicleModel})` : ""} • ${tripState.totalDistanceKm} km</td>
@@ -2430,6 +2507,76 @@ document.getElementById("rfSyncTripBtn").addEventListener("click", () => {
   syncRouteFinderUIAndSearch();
 });
 
+// Apply Selected Route Corridor back into Trip Planner
+document.getElementById("rfApplyToTripBtn").addEventListener("click", () => {
+  const o = routeFinderState.origin;
+  const d = routeFinderState.destination;
+  const chosen = routeFinderState.routes[routeFinderState.selectedIndex];
+
+  if (!o || !d || !chosen) {
+    alert("Select both From & To locations and pick a route option first!");
+    return;
+  }
+
+  let matchesHome = false;
+  try {
+    const savedHome = JSON.parse(localStorage.getItem(HOME_STORAGE_KEY) || "null");
+    if (savedHome && isSameCoordPoint(savedHome, o)) matchesHome = true;
+  } catch (e) {}
+
+  tripState.startLocation = {
+    name: o.name,
+    lat: Number(o.lat),
+    lng: Number(o.lng),
+    isHome: matchesHome
+  };
+
+  if (!tripState.destination.trim()) {
+    tripState.destination = d.name;
+    document.getElementById("destination").value = d.name;
+  }
+
+  const existingIdx = tripState.bucketList.findIndex(
+    (stop) => stop.name.trim().toLowerCase() === d.name.trim().toLowerCase() || isSameCoordPoint(stop, d)
+  );
+  if (existingIdx > 0) {
+    const [moved] = tripState.bucketList.splice(existingIdx, 1);
+    tripState.bucketList.unshift(moved);
+  } else if (existingIdx === -1) {
+    tripState.bucketList.unshift({ name: d.name, lat: Number(d.lat), lng: Number(d.lng) });
+  }
+
+  if (tripState.transportMode !== routeFinderState.mode) {
+    tripState.transportMode = routeFinderState.mode;
+    clearVehicleSelection();
+    syncTransportModeUI();
+  }
+
+  const coords = chosen.geometry?.coordinates || [];
+  let midWaypoint = null;
+  if (coords.length > 6) {
+    const mid = coords[Math.floor(coords.length / 2)];
+    midWaypoint = { lat: Number(mid[1]), lng: Number(mid[0]) };
+  }
+
+  tripState.syncedCorridor = {
+    routeNumber: routeFinderState.selectedIndex + 1,
+    viaSummary: chosen.viaSummary,
+    distanceKm: chosen.distanceKm,
+    durationSec: chosen.durationSec,
+    durationText: chosen.durationText,
+    geometry: chosen.geometry,
+    origin: { lat: Number(o.lat), lng: Number(o.lng) },
+    destination: { lat: Number(d.lat), lng: Number(d.lng) },
+    mode: routeFinderState.mode,
+    midWaypoint
+  };
+
+  switchWorkspaceTab("tripPlanner");
+  renderStartLocationUI();
+  renderBucketList();
+});
+
 document.getElementById("rfSwapBtn").addEventListener("click", () => {
   const tmp = routeFinderState.origin;
   routeFinderState.origin = routeFinderState.destination;
@@ -3024,11 +3171,7 @@ function getTagBadgeClasses(tag) {
 function renderTimelineScheduleToUI(schedule) {
   tripState.lastTimelineSchedule = schedule;
 
-  const allPoints = getAllRoutePoints();
-  const waypoints = [...allPoints];
-  if (tripState.roundTrip && waypoints.length > 1) {
-    waypoints.push(allPoints[0]);
-  }
+  const waypoints = getOrderedNavigationWaypoints();
   if (waypoints.length >= 2) {
     const dirCoords = waypoints.map(p => `${p.lat},${p.lng}`).join("/");
     openFullGoogleMapsLink.href = `https://www.google.com/maps/dir/${dirCoords}`;
