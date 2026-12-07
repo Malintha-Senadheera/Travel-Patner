@@ -111,7 +111,7 @@ function createBaseTileLayer(layerKey) {
     });
   }
 
-  // Default: "mapbox" (Uses Mapbox Navigation Night if pk. token is loaded, else CARTO Voyager without invalid key)
+  // Default: "mapbox" (Uses Mapbox Navigation Night if pk. token is loaded, else keyless Esri Street Map)
   if (hasValidMapboxToken()) {
     return L.tileLayer(
       `https://api.mapbox.com/styles/v1/mapbox/navigation-night-v1/tiles/{z}/{x}/{y}?access_token=${MAPBOX_ACCESS_TOKEN.trim()}`,
@@ -124,8 +124,8 @@ function createBaseTileLayer(layerKey) {
     );
   }
 
-  return L.tileLayer("https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png", {
-    attribution: "&copy; OpenStreetMap &copy; CARTO",
+  return L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+    attribution: "&copy; Esri &copy; OpenStreetMap",
     maxZoom: 19
   });
 }
@@ -154,7 +154,7 @@ document.querySelectorAll(".map-layer-btn").forEach((btn) => {
   });
 });
 
-// Load initial map layer and check server config for .env MAPBOX_ACCESS_TOKEN
+// Load initial map layer and sync server .env / Vercel MAPBOX_ACCESS_TOKEN via /api/ai/config
 switchMapLayer("mapbox");
 
 (async function syncServerMapConfig() {
@@ -164,7 +164,7 @@ switchMapLayer("mapbox");
     return;
   }
   try {
-    const res = await fetch("/api/config");
+    const res = await fetch(`${API_BASE}/config`);
     if (res.ok) {
       const cfg = await res.json();
       if (cfg.mapboxToken && cfg.mapboxToken.trim().startsWith("pk.")) {
@@ -177,7 +177,7 @@ switchMapLayer("mapbox");
       }
     }
   } catch (e) {
-    // Ignore if running static without /api/config
+    console.warn("Mapbox config fetch skipped:", e);
   }
 })();
 

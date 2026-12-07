@@ -51,11 +51,11 @@ async function generateWithFallback(params, models = MODEL_CHAIN) {
 }
 
 // ====================================================
-// PUBLIC CLIENT MAP CONFIG (Optional .env MAPBOX_ACCESS_TOKEN)
+// PUBLIC CLIENT MAP CONFIG (.env / Vercel MAPBOX_ACCESS_TOKEN)
 // ====================================================
-app.get("/api/config", (req, res) => {
+app.get(["/api/config", "/api/ai/config"], (req, res) => {
   res.json({
-    mapboxToken: process.env.MAPBOX_ACCESS_TOKEN || ""
+    mapboxToken: (process.env.MAPBOX_ACCESS_TOKEN || "").trim()
   });
 });
 
