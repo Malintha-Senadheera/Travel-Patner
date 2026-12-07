@@ -51,6 +51,15 @@ async function generateWithFallback(params, models = MODEL_CHAIN) {
 }
 
 // ====================================================
+// PUBLIC CLIENT MAP CONFIG (Optional .env MAPBOX_ACCESS_TOKEN)
+// ====================================================
+app.get("/api/config", (req, res) => {
+  res.json({
+    mapboxToken: process.env.MAPBOX_ACCESS_TOKEN || ""
+  });
+});
+
+// ====================================================
 // LIVE SRI LANKA FUEL PRICE FETCHER (Google Search)
 // ====================================================
 let cachedFuelData = null;
