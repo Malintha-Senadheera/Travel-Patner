@@ -78,12 +78,21 @@ const tripState = {
   }
 };
 
-// AI Area Explorer State
+// Dedicated Route Finder State (View 2)
+const routeFinderState = {
+  origin: null,      // { name, lat, lng }
+  destination: null, // { name, lat, lng }
+  mode: "Motorbike",
+  layerKey: "mapbox",
+  routes: [],
+  selectedIndex: 0,
+  isFullscreen: false
+};
+
+// AI Area Explorer & Stays State
 let discoveredPlaces = [];
 let activeAiCategory = "All";
 let lastDiscoveredDestination = "";
-
-// AI Stay Finder State
 let discoveredStays = [];
 let lastStayRouteSignature = "";
 
@@ -91,12 +100,41 @@ let mapClickMode = "stop";
 let activeMapLayerKey = "mapbox";
 
 // ==========================================
-// Initialize Mapbox GL JS 3D Globe + 3-Mode Switcher (Mapbox | OSM | Traffic)
+// Shared Helpers (Polyline6, Map Styles, Fog, Formatting)
 // ==========================================
-let map = null;
-let activeMarkers = [];
-let currentRouteGeoJSON = null;
-let isMapFullscreen = false;
+function decodePolyline6(str, precision = 6) {
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  const coordinates = [];
+  const factor = Math.pow(10, precision);
+
+  while (index < str.length) {
+    let byte = null;
+    let shift = 0;
+    let result = 0;
+    do {
+      byte = str.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    const dLat = (result & 1) ? ~(result >> 1) : (result >> 1);
+    lat += dLat;
+
+    shift = 0;
+    result = 0;
+    do {
+      byte = str.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    const dLng = (result & 1) ? ~(result >> 1) : (result >> 1);
+    lng += dLng;
+
+    coordinates.push([lng / factor, lat / factor]);
+  }
+  return coordinates;
+}
 
 function getMapStyleForLayer(layerKey) {
   if (layerKey === "osm") {
@@ -135,27 +173,101 @@ function getMapStyleForLayer(layerKey) {
     };
   }
 
-  // Default: "mapbox" (Crisp Mapbox Streets v12 3D Globe matching reference)
   return "mapbox://styles/mapbox/streets-v12";
 }
 
-function applyGlobeAtmosphere() {
-  if (!map) return;
+function applyGlobeAtmosphereTo(targetMap) {
+  if (!targetMap) return;
   try {
-    map.setProjection("globe");
-    map.setFog({
-      color: "rgb(186, 210, 235)",       // Lower atmosphere glow
-      "high-color": "rgb(36, 92, 223)",  // Upper atmosphere blue halo
-      "horizon-blend": 0.03,             // Soft glowing horizon edge
-      "space-color": "rgb(11, 18, 34)",  // Deep space background
-      "star-intensity": 0.65             // Visible stars around Earth
+    targetMap.setProjection("globe");
+    targetMap.setFog({
+      color: "rgb(186, 210, 235)",
+      "high-color": "rgb(36, 92, 223)",
+      "horizon-blend": 0.03,
+      "space-color": "rgb(11, 18, 34)",
+      "star-intensity": 0.65
     });
   } catch (e) {
     console.warn("Globe fog setup:", e);
   }
 }
 
-function renderRouteGeoJSONOnMap() {
+function formatTime12Hour(time24) {
+  if (!time24) return "-";
+  const [hStr, mStr] = time24.split(":");
+  let h = Number(hStr);
+  const ampm = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  return `${h}:${mStr} ${ampm}`;
+}
+
+function formatDurationSeconds(seconds) {
+  if (!seconds || seconds <= 0) return "";
+  const totalMins = Math.round(seconds / 60);
+  const hrs = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  if (hrs === 0) return `~${mins}m`;
+  return mins > 0 ? `~${hrs}h ${mins}m` : `~${hrs}h`;
+}
+
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+// ==========================================
+// Top Navigation Tab Switcher (Trip Planner <-> Route Finder)
+// ==========================================
+const navTripPlannerBtn = document.getElementById("navTripPlannerBtn");
+const navRouteFinderBtn = document.getElementById("navRouteFinderBtn");
+const tripPlannerView = document.getElementById("tripPlannerView");
+const routeFinderView = document.getElementById("routeFinderView");
+const mobileBottomBar = document.getElementById("mobileBottomBar");
+
+function switchWorkspaceTab(tabName) {
+  if (tabName === "routeFinder") {
+    tripPlannerView.classList.add("hidden");
+    routeFinderView.classList.remove("hidden");
+    if (mobileBottomBar) mobileBottomBar.classList.add("hidden");
+
+    navRouteFinderBtn.className = "px-3 sm:px-4 py-1.5 rounded-lg font-semibold bg-teal-600 text-white shadow-sm transition flex items-center gap-1.5";
+    navTripPlannerBtn.className = "px-3 sm:px-4 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition flex items-center gap-1.5";
+
+    initRouteFinderMap();
+    if (rfMap) setTimeout(() => rfMap.resize(), 100);
+    syncTripToRouteFinderIfEmpty();
+  } else {
+    routeFinderView.classList.add("hidden");
+    tripPlannerView.classList.remove("hidden");
+    if (mobileBottomBar) mobileBottomBar.classList.remove("hidden");
+
+    navTripPlannerBtn.className = "px-3 sm:px-4 py-1.5 rounded-lg font-semibold bg-teal-600 text-white shadow-sm transition flex items-center gap-1.5";
+    navRouteFinderBtn.className = "px-3 sm:px-4 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition flex items-center gap-1.5";
+
+    if (map) setTimeout(() => map.resize(), 100);
+  }
+}
+
+navTripPlannerBtn.addEventListener("click", () => switchWorkspaceTab("tripPlanner"));
+navRouteFinderBtn.addEventListener("click", () => switchWorkspaceTab("routeFinder"));
+
+// ==========================================
+// VIEW 1: TRIP PLANNER 3D GLOBE MAP (Clean Single Loop)
+// ==========================================
+let map = null;
+let activeMarkers = [];
+let currentRouteGeoJSON = null;
+let isMapFullscreen = false;
+
+function renderTripRouteGeoJSON() {
   if (!map || !currentRouteGeoJSON) return;
   try {
     if (map.getSource("trip-route")) {
@@ -189,7 +301,7 @@ function renderRouteGeoJSONOnMap() {
       });
     }
   } catch (e) {
-    // Style still loading; style.load will trigger this right after
+    // Style still loading
   }
 }
 
@@ -208,7 +320,7 @@ function initMapboxGlobe() {
   map = new mapboxgl.Map({
     container: "tripMap",
     style: getMapStyleForLayer(activeMapLayerKey),
-    center: [80.7718, 7.8731], // Sri Lanka [lng, lat]
+    center: [80.7718, 7.8731],
     zoom: 6.3,
     projection: "globe",
     antialias: true
@@ -217,8 +329,8 @@ function initMapboxGlobe() {
   map.addControl(new mapboxgl.NavigationControl(), "top-left");
 
   map.on("style.load", () => {
-    applyGlobeAtmosphere();
-    renderRouteGeoJSONOnMap();
+    applyGlobeAtmosphereTo(map);
+    renderTripRouteGeoJSON();
   });
 
   map.on("click", (e) => {
@@ -242,26 +354,20 @@ function initMapboxGlobe() {
     }
   });
 
-  // Render any saved home or stops once map initializes
   updateMapAndRoute();
 }
 
 function switchMapLayer(layerKey) {
   activeMapLayerKey = layerKey;
-
   document.querySelectorAll(".map-layer-btn").forEach((btn) => {
     const isSelected = btn.dataset.layer === layerKey;
     btn.className = isSelected
       ? "map-layer-btn px-3 py-1.5 rounded-full font-semibold bg-indigo-600 text-white shadow-sm transition"
       : "map-layer-btn px-3 py-1.5 rounded-full font-medium text-slate-300 hover:text-white transition";
   });
-
-  if (map) {
-    map.setStyle(getMapStyleForLayer(layerKey));
-  }
+  if (map) map.setStyle(getMapStyleForLayer(layerKey));
 }
 
-// Wire 3-Mode Map Switcher Buttons
 document.querySelectorAll(".map-layer-btn").forEach((btn) => {
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -269,7 +375,6 @@ document.querySelectorAll(".map-layer-btn").forEach((btn) => {
   });
 });
 
-// Wire Full Screen Toggle Button (matches reference bottom-left Full Screen / Exit Full Screen)
 const toggleFullscreenBtn = document.getElementById("toggleFullscreenBtn");
 const mapWrapper = document.getElementById("mapWrapper");
 const tripMapEl = document.getElementById("tripMap");
@@ -287,9 +392,7 @@ function setMapFullscreen(enable) {
     document.getElementById("fullscreenIcon").textContent = "⛶";
     document.getElementById("fullscreenLabel").textContent = "Full Screen";
   }
-  if (map) {
-    setTimeout(() => map.resize(), 100);
-  }
+  if (map) setTimeout(() => map.resize(), 100);
 }
 
 toggleFullscreenBtn.addEventListener("click", (e) => {
@@ -297,26 +400,13 @@ toggleFullscreenBtn.addEventListener("click", (e) => {
   setMapFullscreen(!isMapFullscreen);
 });
 
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && isMapFullscreen) {
-    setMapFullscreen(false);
-  }
-});
-
-// Wire Quick 3D Globe Zoom-Out Button
 document.getElementById("globeZoomBtn").addEventListener("click", (e) => {
   e.stopPropagation();
   if (!map) return;
-  map.flyTo({
-    center: [80.7718, 12.0],
-    zoom: 1.55,
-    pitch: 0,
-    bearing: 0,
-    duration: 1800
-  });
+  map.flyTo({ center: [80.7718, 12.0], zoom: 1.55, pitch: 0, bearing: 0, duration: 1800 });
 });
 
-// Sync server .env / Vercel MAPBOX_ACCESS_TOKEN via /api/ai/config and boot 3D Globe
+// Sync server .env / Vercel MAPBOX_ACCESS_TOKEN via /api/ai/config
 (async function syncServerMapConfig() {
   if (hasValidMapboxToken()) {
     const badge = document.getElementById("searchEngineBadge");
@@ -333,6 +423,7 @@ document.getElementById("globeZoomBtn").addEventListener("click", (e) => {
         const badge = document.getElementById("searchEngineBadge");
         if (badge) badge.textContent = "⚡ Mapbox 3D Globe";
         initMapboxGlobe();
+        if (!routeFinderView.classList.contains("hidden")) initRouteFinderMap();
         return;
       }
     }
@@ -344,25 +435,8 @@ document.getElementById("globeZoomBtn").addEventListener("click", (e) => {
 
 window.addEventListener("resize", () => {
   if (map) setTimeout(() => map.resize(), 150);
+  if (rfMap) setTimeout(() => rfMap.resize(), 150);
 });
-
-function formatTime12Hour(time24) {
-  if (!time24) return "-";
-  const [hStr, mStr] = time24.split(":");
-  let h = Number(hStr);
-  const ampm = h >= 12 ? "PM" : "AM";
-  h = h % 12 || 12;
-  return `${h}:${mStr} ${ampm}`;
-}
-
-function formatDurationSeconds(seconds) {
-  if (!seconds || seconds <= 0) return "";
-  const totalMins = Math.round(seconds / 60);
-  const hrs = Math.floor(totalMins / 60);
-  const mins = totalMins % 60;
-  if (hrs === 0) return `~${mins}m`;
-  return mins > 0 ? `~${hrs}h ${mins}m` : `~${hrs}h`;
-}
 
 function getAllRoutePoints() {
   const points = [];
@@ -388,7 +462,6 @@ function updateSummary() {
     ? `${tripState.transportMode} (${tripState.vehicleModel})`
     : tripState.transportMode;
   document.getElementById("sumTransport").textContent = transportText;
-
   document.getElementById("sumPlacesCount").textContent = `${tripState.bucketList.length} Stops`;
 
   const distWithTime = tripState.totalDurationText
@@ -396,7 +469,7 @@ function updateSummary() {
     : `${tripState.totalDistanceKm} km`;
   document.getElementById("sumDistance").textContent = distWithTime;
   document.getElementById("routeStatus").textContent = tripState.totalDurationText
-    ? `Route: ${tripState.totalDistanceKm} km • ${tripState.totalDurationText}`
+    ? `Est. Loop: ${tripState.totalDistanceKm} km • ${tripState.totalDurationText}`
     : `Est. Route: ${tripState.totalDistanceKm} km`;
   document.getElementById("sumStayCost").textContent = `LKR ${Number(tripState.accommodation.priceLKR).toLocaleString()}`;
 
@@ -405,7 +478,7 @@ function updateSummary() {
 }
 
 // ==========================================
-// Unified High-Accuracy Sri Lanka Geocoding Search (Mapbox + Nominatim Fallback)
+// Unified High-Accuracy Sri Lanka Geocoding Search
 // ==========================================
 async function geocodeSriLankaPlaces(query) {
   if (hasValidMapboxToken()) {
@@ -605,7 +678,7 @@ useGpsHomeBtn.addEventListener("click", () => {
   );
 });
 
-async function searchLocationDropdown(inputEl, resultsContainerEl, isHomeSave) {
+async function searchLocationDropdown(inputEl, resultsContainerEl, onSelectCallback) {
   const query = inputEl.value.trim();
   if (!query) return;
 
@@ -630,7 +703,7 @@ async function searchLocationDropdown(inputEl, resultsContainerEl, isHomeSave) {
         <span class="text-[11px] text-slate-500 truncate">${item.fullName}</span>
       `;
       btn.onclick = () => {
-        setStartLocation(item.shortName, item.lat, item.lng, isHomeSave);
+        onSelectCallback(item);
         resultsContainerEl.classList.add("hidden");
         inputEl.value = "";
       };
@@ -645,18 +718,28 @@ const homeSearchInput = document.getElementById("homeSearchInput");
 const saveHomeSearchBtn = document.getElementById("saveHomeSearchBtn");
 const homeSearchResults = document.getElementById("homeSearchResults");
 
-saveHomeSearchBtn.addEventListener("click", () => searchLocationDropdown(homeSearchInput, homeSearchResults, true));
+saveHomeSearchBtn.addEventListener("click", () =>
+  searchLocationDropdown(homeSearchInput, homeSearchResults, (item) => setStartLocation(item.shortName, item.lat, item.lng, true))
+);
 homeSearchInput.addEventListener("keypress", (e) => {
-  if (e.key === "Enter") { e.preventDefault(); searchLocationDropdown(homeSearchInput, homeSearchResults, true); }
+  if (e.key === "Enter") {
+    e.preventDefault();
+    searchLocationDropdown(homeSearchInput, homeSearchResults, (item) => setStartLocation(item.shortName, item.lat, item.lng, true));
+  }
 });
 
 const customStartInput = document.getElementById("customStartInput");
 const searchCustomStartBtn = document.getElementById("searchCustomStartBtn");
 const customStartResults = document.getElementById("customStartResults");
 
-searchCustomStartBtn.addEventListener("click", () => searchLocationDropdown(customStartInput, customStartResults, false));
+searchCustomStartBtn.addEventListener("click", () =>
+  searchLocationDropdown(customStartInput, customStartResults, (item) => setStartLocation(item.shortName, item.lat, item.lng, false))
+);
 customStartInput.addEventListener("keypress", (e) => {
-  if (e.key === "Enter") { e.preventDefault(); searchLocationDropdown(customStartInput, customStartResults, false); }
+  if (e.key === "Enter") {
+    e.preventDefault();
+    searchLocationDropdown(customStartInput, customStartResults, (item) => setStartLocation(item.shortName, item.lat, item.lng, false));
+  }
 });
 
 document.getElementById("pickStartOnMapBtn").addEventListener("click", () => {
@@ -701,6 +784,20 @@ const vehicleSearchInput = document.getElementById("vehicleSearchInput");
 const vehicleDropdown = document.getElementById("vehicleDropdown");
 const clearVehicleBtn = document.getElementById("clearVehicleBtn");
 const selectedVehiclePill = document.getElementById("selectedVehiclePill");
+const routingRuleBadge = document.getElementById("routingRuleBadge");
+
+function updateVehicleRoutingBadges() {
+  if (tripState.transportMode === "Motorbike") {
+    routingRuleBadge.textContent = "🏍️ Expressways Excluded";
+    routingRuleBadge.className = "text-[11px] text-amber-300";
+  } else if (tripState.transportMode === "Car / Van") {
+    routingRuleBadge.textContent = "🚗 Expressways & Live Traffic Enabled";
+    routingRuleBadge.className = "text-[11px] text-teal-300";
+  } else {
+    routingRuleBadge.textContent = "🚌 Main Bus & Transit Corridors";
+    routingRuleBadge.className = "text-[11px] text-indigo-300";
+  }
+}
 
 function renderVehicleDropdown(query = "") {
   const q = query.trim().toLowerCase();
@@ -871,20 +968,23 @@ transportCards.forEach((card) => {
         : "Search e.g. Wagon R, Aqua, Vitz, KDH Van... or type manually";
     }
 
+    updateVehicleRoutingBadges();
     updateSummary();
+    updateMapAndRoute();
   });
 });
 
 // ==========================================
-// 3D Globe Markers, High-Accuracy Routing (Mapbox + OSRM) & Destination Bucket List
+// Trip Planner Clean Single-Route Map & Bucket List + Nearest-Order Auto-Sort
 // ==========================================
 const placeSearchInput = document.getElementById("placeSearchInput");
 const searchPlaceBtn = document.getElementById("searchPlaceBtn");
 const searchResultsEl = document.getElementById("searchResults");
 const bucketListEl = document.getElementById("bucketList");
 const emptyBucketMsg = document.getElementById("emptyBucketMsg");
+const bucketToolbar = document.getElementById("bucketToolbar");
 
-function clearMapMarkersAndRoute() {
+function clearTripMapMarkersAndRoute() {
   activeMarkers.forEach((m) => m.remove());
   activeMarkers = [];
   currentRouteGeoJSON = null;
@@ -901,10 +1001,9 @@ function clearMapMarkersAndRoute() {
 }
 
 async function updateMapAndRoute() {
-  clearMapMarkersAndRoute();
+  clearTripMapMarkersAndRoute();
 
   if (map) {
-    // 1. Add Start / Home Pin
     if (tripState.startLocation) {
       const s = tripState.startLocation;
       const startEl = document.createElement("div");
@@ -916,7 +1015,6 @@ async function updateMapAndRoute() {
       activeMarkers.push(startMarker);
     }
 
-    // 2. Add Numbered Destination Stop Pins
     tripState.bucketList.forEach((place, idx) => {
       const stopEl = document.createElement("div");
       stopEl.innerHTML = `<div style="background:#0d9488;color:#fff;border:2px solid #5eead4;border-radius:9999px;width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;box-shadow:0 4px 12px rgba(13,148,136,0.65);cursor:pointer;">${idx + 1}</div>`;
@@ -938,9 +1036,7 @@ async function updateMapAndRoute() {
   }
 
   if (allPoints.length === 1) {
-    if (map) {
-      map.flyTo({ center: [allPoints[0].lng, allPoints[0].lat], zoom: 11, duration: 1200 });
-    }
+    if (map) map.flyTo({ center: [allPoints[0].lng, allPoints[0].lat], zoom: 11, duration: 1200 });
     tripState.totalDistanceKm = 0;
     tripState.totalDurationText = "";
     updateSummary();
@@ -953,14 +1049,17 @@ async function updateMapAndRoute() {
   }
 
   const coordString = waypoints.map((p) => `${p.lng},${p.lat}`).join(";");
-  document.getElementById("routeStatus").textContent = "Calculating accurate road route...";
+  document.getElementById("routeStatus").textContent = "Calculating loop distance...";
 
-  let routeSolved = false;
+  let solved = false;
+  const isBike = tripState.transportMode === "Motorbike";
 
-  // 1. Try Mapbox Directions API first
+  // 1. Mapbox Single Clean Route (respects Motorbike exclude=motorway)
   if (hasValidMapboxToken() && waypoints.length <= 25) {
     try {
-      const mbDirUrl = `https://api.mapbox.com/directions/v5/mapbox/driving/${coordString}?geometries=geojson&overview=full&access_token=${MAPBOX_ACCESS_TOKEN.trim()}`;
+      const profile = isBike ? "mapbox/driving" : (tripState.transportMode === "Car / Van" ? "mapbox/driving-traffic" : "mapbox/driving");
+      const excludeParam = isBike ? "&exclude=motorway" : "";
+      const mbDirUrl = `https://api.mapbox.com/directions/v5/${profile}/${coordString}?geometries=geojson&overview=full${excludeParam}&access_token=${MAPBOX_ACCESS_TOKEN.trim()}`;
       const res = await fetch(mbDirUrl);
       const data = await res.json();
 
@@ -969,41 +1068,53 @@ async function updateMapAndRoute() {
         tripState.totalDistanceKm = Number((route.distance / 1000).toFixed(1));
         tripState.totalDurationText = formatDurationSeconds(route.duration);
         currentRouteGeoJSON = { type: "Feature", geometry: route.geometry };
-        renderRouteGeoJSONOnMap();
+        renderTripRouteGeoJSON();
 
         if (map && route.geometry.coordinates.length > 0) {
           const bounds = new mapboxgl.LngLatBounds();
           route.geometry.coordinates.forEach((c) => bounds.extend([c[0], c[1]]));
-          map.fitBounds(bounds, { padding: 45, maxZoom: 13 });
+          map.fitBounds(bounds, { padding: 48, maxZoom: 13 });
         }
-        routeSolved = true;
+        solved = true;
       }
     } catch (err) {
-      console.warn("Mapbox directions fallback to OSRM:", err);
+      console.warn("Mapbox trip loop fallback:", err);
     }
   }
 
-  // 2. Fallback to OSRM Public Routing
-  if (!routeSolved) {
+  // 2. Fallback to Valhalla OSM
+  if (!solved) {
     try {
-      const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordString}?overview=full&geometries=geojson`);
-      const data = await res.json();
-
-      if (data.routes && data.routes.length > 0) {
-        const route = data.routes[0];
-        tripState.totalDistanceKm = Number((route.distance / 1000).toFixed(1));
-        tripState.totalDurationText = formatDurationSeconds(route.duration);
-        currentRouteGeoJSON = { type: "Feature", geometry: route.geometry };
-        renderRouteGeoJSONOnMap();
-
-        if (map && route.geometry.coordinates.length > 0) {
-          const bounds = new mapboxgl.LngLatBounds();
-          route.geometry.coordinates.forEach((c) => bounds.extend([c[0], c[1]]));
-          map.fitBounds(bounds, { padding: 45, maxZoom: 13 });
+      const res = await fetch("https://valhalla1.openstreetmap.de/route", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          locations: waypoints.map((p) => ({ lat: p.lat, lon: p.lng })),
+          costing: isBike ? "motorcycle" : "auto",
+          directions_options: { units: "kilometers" }
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.trip) {
+          const coords = [];
+          (data.trip.legs || []).forEach((leg) => {
+            if (leg.shape) decodePolyline6(leg.shape, 6).forEach((c) => coords.push(c));
+          });
+          tripState.totalDistanceKm = Number((data.trip.summary?.length || 0).toFixed(1));
+          tripState.totalDurationText = formatDurationSeconds(data.trip.summary?.time || 0);
+          currentRouteGeoJSON = { type: "Feature", geometry: { type: "LineString", coordinates: coords } };
+          renderTripRouteGeoJSON();
+          if (map && coords.length > 0) {
+            const bounds = new mapboxgl.LngLatBounds();
+            coords.forEach((c) => bounds.extend(c));
+            map.fitBounds(bounds, { padding: 48, maxZoom: 13 });
+          }
+          solved = true;
         }
       }
-    } catch (err) {
-      console.error("Routing error:", err);
+    } catch (e) {
+      console.warn("Valhalla loop fallback:", e);
     }
   }
 
@@ -1012,7 +1123,10 @@ async function updateMapAndRoute() {
 
 function renderBucketList() {
   bucketListEl.innerHTML = "";
-  emptyBucketMsg.style.display = tripState.bucketList.length === 0 ? "block" : "none";
+  const hasStops = tripState.bucketList.length > 0;
+  emptyBucketMsg.style.display = hasStops ? "none" : "block";
+  bucketToolbar.classList.toggle("hidden", !hasStops);
+  bucketToolbar.classList.toggle("flex", hasStops);
 
   tripState.bucketList.forEach((place, index) => {
     const pinUrl = `https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}`;
@@ -1047,6 +1161,49 @@ function renderBucketList() {
     renderDiscoveredPlaces();
   }
 }
+
+// Nearest-Neighbor Auto-Sort for easiest visit sequence from Start Location
+document.getElementById("autoSortStopsBtn").addEventListener("click", () => {
+  if (tripState.bucketList.length < 2) {
+    alert("Add at least 2 Destination Stops to auto-sort their visit order!");
+    return;
+  }
+
+  const remaining = [...tripState.bucketList];
+  const sorted = [];
+  let current = tripState.startLocation || remaining.shift();
+
+  while (remaining.length > 0) {
+    let nearestIdx = 0;
+    let nearestDist = Infinity;
+    remaining.forEach((candidate, idx) => {
+      const d = haversineKm(current.lat, current.lng, candidate.lat, candidate.lng);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearestIdx = idx;
+      }
+    });
+    const nextStop = remaining.splice(nearestIdx, 1)[0];
+    sorted.push(nextStop);
+    current = nextStop;
+  }
+
+  tripState.bucketList = sorted;
+  renderBucketList();
+});
+
+// Jump directly to Route Finder tab pre-filled with Start -> Stop #1
+document.getElementById("jumpToRouteFinderBtn").addEventListener("click", () => {
+  if (tripState.startLocation) {
+    routeFinderState.origin = { ...tripState.startLocation };
+  }
+  if (tripState.bucketList.length > 0) {
+    routeFinderState.destination = { ...tripState.bucketList[0] };
+  }
+  routeFinderState.mode = tripState.transportMode;
+  switchWorkspaceTab("routeFinder");
+  syncRouteFinderUIAndSearch();
+});
 
 function isPlaceAlreadyInBucket(name) {
   const norm = name.trim().toLowerCase();
@@ -1112,7 +1269,6 @@ placeSearchInput.addEventListener("keypress", (e) => {
   if (e.key === "Enter") { e.preventDefault(); searchPlaces(); }
 });
 
-// Debounced live autocomplete while typing destination stops
 let placeSearchTimer = null;
 placeSearchInput.addEventListener("input", () => {
   clearTimeout(placeSearchTimer);
@@ -1125,6 +1281,495 @@ placeSearchInput.addEventListener("input", () => {
 });
 
 loadSavedHomeLocation();
+
+// ==========================================
+// VIEW 2: DEDICATED POINT-TO-POINT ROUTE CORRIDOR FINDER (OPTION A)
+// ==========================================
+let rfMap = null;
+let rfMarkers = [];
+
+function removeAllRfRouteLayers() {
+  if (!rfMap) return;
+  for (let i = 0; i < 4; i++) {
+    try {
+      if (rfMap.getLayer(`rf-route-line-${i}`)) rfMap.removeLayer(`rf-route-line-${i}`);
+      if (rfMap.getLayer(`rf-route-outline-${i}`)) rfMap.removeLayer(`rf-route-outline-${i}`);
+      if (rfMap.getSource(`rf-route-${i}`)) rfMap.removeSource(`rf-route-${i}`);
+    } catch (e) {
+      // Ignore
+    }
+  }
+}
+
+function renderRfRoutesOnMap() {
+  if (!rfMap) return;
+  removeAllRfRouteLayers();
+  if (!routeFinderState.routes || routeFinderState.routes.length === 0) return;
+
+  const activeIdx = Math.min(routeFinderState.selectedIndex, routeFinderState.routes.length - 1);
+  const drawOrder = [];
+  routeFinderState.routes.forEach((_, idx) => {
+    if (idx !== activeIdx) drawOrder.push(idx);
+  });
+  drawOrder.push(activeIdx);
+
+  drawOrder.forEach((idx) => {
+    const r = routeFinderState.routes[idx];
+    const isActive = idx === activeIdx;
+    const sourceId = `rf-route-${idx}`;
+    const outlineId = `rf-route-outline-${idx}`;
+    const lineId = `rf-route-line-${idx}`;
+
+    try {
+      rfMap.addSource(sourceId, {
+        type: "geojson",
+        data: { type: "Feature", geometry: r.geometry }
+      });
+
+      rfMap.addLayer({
+        id: outlineId,
+        type: "line",
+        source: sourceId,
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": isActive ? "#0f172a" : "#020617",
+          "line-width": isActive ? 8 : 6,
+          "line-opacity": isActive ? 0.75 : 0.45
+        }
+      });
+
+      rfMap.addLayer({
+        id: lineId,
+        type: "line",
+        source: sourceId,
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": isActive ? "#14b8a6" : "#64748b",
+          "line-width": isActive ? 5 : 4,
+          "line-opacity": isActive ? 0.98 : 0.65
+        }
+      });
+
+      rfMap.on("click", lineId, (e) => {
+        e.originalEvent._rfRouteClicked = true;
+        selectRfRoute(idx);
+      });
+      rfMap.on("mouseenter", lineId, () => {
+        rfMap.getCanvas().style.cursor = "pointer";
+      });
+      rfMap.on("mouseleave", lineId, () => {
+        rfMap.getCanvas().style.cursor = "";
+      });
+    } catch (e) {
+      // Style loading
+    }
+  });
+}
+
+function initRouteFinderMap() {
+  if (rfMap || !hasValidMapboxToken()) return;
+  mapboxgl.accessToken = MAPBOX_ACCESS_TOKEN.trim();
+
+  rfMap = new mapboxgl.Map({
+    container: "routeFinderMap",
+    style: getMapStyleForLayer(routeFinderState.layerKey),
+    center: [80.7718, 7.8731],
+    zoom: 6.5,
+    projection: "globe",
+    antialias: true
+  });
+
+  rfMap.addControl(new mapboxgl.NavigationControl(), "top-left");
+
+  rfMap.on("style.load", () => {
+    applyGlobeAtmosphereTo(rfMap);
+    renderRfRoutesOnMap();
+  });
+
+  rfMap.on("click", (e) => {
+    if (e.originalEvent && e.originalEvent._rfRouteClicked) return;
+    const { lng, lat } = e.lngLat;
+    const label = prompt("Set Destination name for this point:", `Destination (${lat.toFixed(3)}, ${lng.toFixed(3)})`);
+    if (label && label.trim()) {
+      routeFinderState.destination = { name: label.trim(), lat, lng };
+      syncRouteFinderUIAndSearch();
+    }
+  });
+}
+
+function renderRfOptionCards() {
+  const wrapper = document.getElementById("rfOptionsWrapper");
+  const grid = document.getElementById("rfOptionsGrid");
+  const gmapsBtn = document.getElementById("rfOpenGoogleMapsBtn");
+
+  if (!routeFinderState.routes || routeFinderState.routes.length === 0) {
+    wrapper.classList.add("hidden");
+    return;
+  }
+
+  wrapper.classList.remove("hidden");
+  grid.innerHTML = "";
+
+  const minDist = Math.min(...routeFinderState.routes.map((r) => r.distanceKm));
+  const minDur = Math.min(...routeFinderState.routes.map((r) => r.durationSec || Infinity));
+
+  routeFinderState.routes.forEach((route, idx) => {
+    const isSelected = idx === routeFinderState.selectedIndex;
+    const isShortest = route.distanceKm === minDist && routeFinderState.routes.length > 1;
+    const isFastest = route.durationSec === minDur && routeFinderState.routes.length > 1;
+
+    let badge = idx === 0 ? "Primary" : `Option ${idx + 1}`;
+    if (isFastest && isShortest) badge = "Fastest & Shortest";
+    else if (isFastest) badge = "Fastest";
+    else if (isShortest) badge = "Shortest";
+
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = isSelected
+      ? "text-left rounded-xl p-3.5 border-2 border-teal-500 bg-teal-950/35 shadow-md transition flex flex-col justify-between gap-1.5"
+      : "text-left rounded-xl p-3.5 border border-slate-800 bg-slate-950 hover:border-slate-600 transition flex flex-col justify-between gap-1.5";
+
+    card.innerHTML = `
+      <div class="flex items-center justify-between gap-1.5">
+        <span class="text-xs font-bold ${isSelected ? "text-teal-300" : "text-slate-300"}">
+          ${isSelected ? "● " : ""}Route ${idx + 1}
+        </span>
+        <span class="text-[10px] px-2 py-0.5 rounded font-medium ${
+          isSelected ? "bg-teal-900/90 text-teal-200 border border-teal-500/40" : "bg-slate-800 text-slate-400"
+        }">
+          ${badge}
+        </span>
+      </div>
+      <div class="flex items-baseline justify-between gap-2">
+        <span class="text-base sm:text-lg font-bold text-white">${route.distanceKm} km</span>
+        <span class="text-xs font-semibold ${isSelected ? "text-teal-300" : "text-slate-400"}">${route.durationText}</span>
+      </div>
+      <p class="text-[11px] text-slate-400 truncate" title="${route.viaSummary}">${route.viaSummary}</p>
+    `;
+
+    card.addEventListener("click", () => selectRfRoute(idx));
+    grid.appendChild(card);
+  });
+
+  // Update Google Maps Turn-by-Turn Navigation Link with an intermediate midpoint from the selected route geometry
+  // so Google Maps follows the exact corridor chosen!
+  const chosen = routeFinderState.routes[routeFinderState.selectedIndex];
+  const o = routeFinderState.origin;
+  const d = routeFinderState.destination;
+  if (o && d && chosen) {
+    const coords = chosen.geometry?.coordinates || [];
+    let midWaypointParam = "";
+    if (coords.length > 6) {
+      const mid = coords[Math.floor(coords.length / 2)];
+      midWaypointParam = `&waypoints=${mid[1].toFixed(5)},${mid[0].toFixed(5)}`;
+    }
+    const travelModeParam = routeFinderState.mode === "Public Transport" ? "transit" : "driving";
+    gmapsBtn.href = `https://www.google.com/maps/dir/?api=1&origin=${o.lat},${o.lng}&destination=${d.lat},${d.lng}${midWaypointParam}&travelmode=${travelModeParam}`;
+  }
+}
+
+function selectRfRoute(idx) {
+  if (!routeFinderState.routes[idx]) return;
+  routeFinderState.selectedIndex = idx;
+  renderRfOptionCards();
+  renderRfRoutesOnMap();
+}
+
+async function computeCorridorAlternatives() {
+  rfMarkers.forEach((m) => m.remove());
+  rfMarkers = [];
+  routeFinderState.routes = [];
+  removeAllRfRouteLayers();
+
+  const o = routeFinderState.origin;
+  const d = routeFinderState.destination;
+
+  if (rfMap && o) {
+    const el = document.createElement("div");
+    el.innerHTML = `<div style="background:#4f46e5;color:#fff;border:2px solid #a5b4fc;border-radius:9999px;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;box-shadow:0 4px 12px rgba(79,70,229,0.65);">🚦</div>`;
+    rfMarkers.push(
+      new mapboxgl.Marker({ element: el })
+        .setLngLat([o.lng, o.lat])
+        .setPopup(new mapboxgl.Popup({ offset: 18 }).setHTML(`<b>From: ${o.name}</b>`))
+        .addTo(rfMap)
+    );
+  }
+
+  if (rfMap && d) {
+    const el = document.createElement("div");
+    el.innerHTML = `<div style="background:#0d9488;color:#fff;border:2px solid #5eead4;border-radius:9999px;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;box-shadow:0 4px 12px rgba(13,148,136,0.65);">🏁</div>`;
+    rfMarkers.push(
+      new mapboxgl.Marker({ element: el })
+        .setLngLat([d.lng, d.lat])
+        .setPopup(new mapboxgl.Popup({ offset: 18 }).setHTML(`<b>To: ${d.name}</b>`))
+        .addTo(rfMap)
+    );
+  }
+
+  if (!o || !d) {
+    if (rfMap && (o || d)) {
+      const pt = o || d;
+      rfMap.flyTo({ center: [pt.lng, pt.lat], zoom: 11, duration: 1000 });
+    }
+    renderRfOptionCards();
+    return;
+  }
+
+  document.getElementById("rfMapHint").textContent = "Finding alternative corridors...";
+  const coordString = `${o.lng},${o.lat};${d.lng},${d.lat}`;
+  const isBike = routeFinderState.mode === "Motorbike";
+  let found = null;
+
+  // 1. Mapbox Directions with alternatives=true & vehicle exclusions
+  if (hasValidMapboxToken()) {
+    const token = MAPBOX_ACCESS_TOKEN.trim();
+    const urls = isBike
+      ? [`https://api.mapbox.com/directions/v5/mapbox/driving/${coordString}?alternatives=true&exclude=motorway&geometries=geojson&overview=full&access_token=${token}`]
+      : routeFinderState.mode === "Car / Van"
+        ? [
+            `https://api.mapbox.com/directions/v5/mapbox/driving-traffic/${coordString}?alternatives=true&geometries=geojson&overview=full&access_token=${token}`,
+            `https://api.mapbox.com/directions/v5/mapbox/driving/${coordString}?alternatives=true&geometries=geojson&overview=full&access_token=${token}`
+          ]
+        : [`https://api.mapbox.com/directions/v5/mapbox/driving/${coordString}?alternatives=true&geometries=geojson&overview=full&access_token=${token}`];
+
+    for (const url of urls) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        const data = await res.json();
+        if (data.routes && data.routes.length > 0) {
+          found = data.routes.slice(0, 3).map((r, i) => {
+            const summary = (r.legs?.[0]?.summary || "").trim();
+            return {
+              id: i,
+              distanceKm: Number((r.distance / 1000).toFixed(1)),
+              durationSec: r.duration,
+              durationText: formatDurationSeconds(r.duration),
+              viaSummary: summary ? `via ${summary}` : `Corridor ${i + 1}`,
+              geometry: r.geometry
+            };
+          });
+          break;
+        }
+      } catch (e) {
+        console.warn("RF Mapbox attempt failed:", e);
+      }
+    }
+  }
+
+  // 2. Fallback to OpenStreetMap Valhalla (motorcycle costing + 2 alternates)
+  if (!found || found.length === 0) {
+    try {
+      const res = await fetch("https://valhalla1.openstreetmap.de/route", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          locations: [
+            { lat: o.lat, lon: o.lng },
+            { lat: d.lat, lon: d.lng }
+          ],
+          costing: isBike ? "motorcycle" : "auto",
+          alternates: 2,
+          directions_options: { units: "kilometers" }
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.trip) {
+          const trips = [data.trip, ...(data.alternates || []).map((a) => a.trip).filter(Boolean)];
+          found = trips.slice(0, 3).map((t, idx) => {
+            const coords = [];
+            (t.legs || []).forEach((leg) => {
+              if (leg.shape) decodePolyline6(leg.shape, 6).forEach((c) => coords.push(c));
+            });
+            return {
+              id: idx,
+              distanceKm: Number((t.summary?.length || 0).toFixed(1)),
+              durationSec: Number(t.summary?.time || 0),
+              durationText: formatDurationSeconds(t.summary?.time || 0),
+              viaSummary: isBike ? `OSM Bike Route ${idx + 1} (No Expressways)` : `OSM Route ${idx + 1}`,
+              geometry: { type: "LineString", coordinates: coords }
+            };
+          });
+        }
+      }
+    } catch (e) {
+      console.warn("RF Valhalla fallback failed:", e);
+    }
+  }
+
+  if (found && found.length > 0) {
+    routeFinderState.routes = found;
+    routeFinderState.selectedIndex = 0;
+    document.getElementById("rfMapHint").textContent = `Found ${found.length} route option(s) between ${o.name} and ${d.name}.`;
+    renderRfOptionCards();
+    renderRfRoutesOnMap();
+
+    if (rfMap) {
+      const bounds = new mapboxgl.LngLatBounds();
+      found.forEach((r) => (r.geometry?.coordinates || []).forEach((c) => bounds.extend(c)));
+      if (!bounds.isEmpty()) rfMap.fitBounds(bounds, { padding: 50, maxZoom: 13 });
+    }
+  } else {
+    document.getElementById("rfMapHint").textContent = "Could not calculate corridors for this pair.";
+  }
+}
+
+function syncRouteFinderUIAndSearch() {
+  const originInput = document.getElementById("rfOriginInput");
+  const destInput = document.getElementById("rfDestInput");
+  const pairLabel = document.getElementById("rfActivePairLabel");
+  const ruleStatus = document.getElementById("rfRuleStatus");
+
+  if (routeFinderState.origin) originInput.value = routeFinderState.origin.name;
+  if (routeFinderState.destination) destInput.value = routeFinderState.destination.name;
+
+  pairLabel.textContent = (routeFinderState.origin && routeFinderState.destination)
+    ? `${routeFinderState.origin.name} → ${routeFinderState.destination.name}`
+    : "Select both points";
+
+  document.querySelectorAll(".rf-mode-btn").forEach((btn) => {
+    const active = btn.dataset.rfMode === routeFinderState.mode;
+    btn.className = active
+      ? "rf-mode-btn py-2 rounded-md text-xs font-semibold bg-teal-600 text-white transition"
+      : "rf-mode-btn py-2 rounded-md text-xs font-medium text-slate-400 hover:text-white transition";
+  });
+
+  if (routeFinderState.mode === "Motorbike") {
+    ruleStatus.textContent = "🏍️ Motorbike: Expressways Excluded";
+    ruleStatus.className = "text-amber-300 font-medium";
+  } else if (routeFinderState.mode === "Car / Van") {
+    ruleStatus.textContent = "🚗 Car / Van: Expressways & Traffic Enabled";
+    ruleStatus.className = "text-teal-300 font-medium";
+  } else {
+    ruleStatus.textContent = "🚌 Public Transit Corridors";
+    ruleStatus.className = "text-indigo-300 font-medium";
+  }
+
+  computeCorridorAlternatives();
+}
+
+function syncTripToRouteFinderIfEmpty() {
+  let changed = false;
+  if (!routeFinderState.origin && tripState.startLocation) {
+    routeFinderState.origin = { ...tripState.startLocation };
+    changed = true;
+  }
+  if (!routeFinderState.destination && tripState.bucketList.length > 0) {
+    routeFinderState.destination = { ...tripState.bucketList[0] };
+    changed = true;
+  }
+  if (changed) syncRouteFinderUIAndSearch();
+}
+
+// Wire Route Finder Buttons
+document.getElementById("rfSyncTripBtn").addEventListener("click", () => {
+  if (tripState.startLocation) routeFinderState.origin = { ...tripState.startLocation };
+  if (tripState.bucketList.length > 0) routeFinderState.destination = { ...tripState.bucketList[0] };
+  routeFinderState.mode = tripState.transportMode;
+  syncRouteFinderUIAndSearch();
+});
+
+document.getElementById("rfSwapBtn").addEventListener("click", () => {
+  const tmp = routeFinderState.origin;
+  routeFinderState.origin = routeFinderState.destination;
+  routeFinderState.destination = tmp;
+  document.getElementById("rfOriginInput").value = routeFinderState.origin?.name || "";
+  document.getElementById("rfDestInput").value = routeFinderState.destination?.name || "";
+  syncRouteFinderUIAndSearch();
+});
+
+document.getElementById("rfUseGpsBtn").addEventListener("click", () => {
+  if (!navigator.geolocation) return alert("GPS not supported on this device.");
+  navigator.geolocation.getCurrentPosition(async (pos) => {
+    const lat = pos.coords.latitude;
+    const lng = pos.coords.longitude;
+    const resolved = await reverseGeocodeSriLanka(lat, lng);
+    routeFinderState.origin = { name: resolved || `GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`, lat, lng };
+    syncRouteFinderUIAndSearch();
+  });
+});
+
+const rfOriginInput = document.getElementById("rfOriginInput");
+const rfOriginResults = document.getElementById("rfOriginResults");
+document.getElementById("rfSearchOriginBtn").addEventListener("click", () =>
+  searchLocationDropdown(rfOriginInput, rfOriginResults, (item) => {
+    routeFinderState.origin = { name: item.shortName, lat: item.lat, lng: item.lng };
+    syncRouteFinderUIAndSearch();
+  })
+);
+rfOriginInput.addEventListener("keypress", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    searchLocationDropdown(rfOriginInput, rfOriginResults, (item) => {
+      routeFinderState.origin = { name: item.shortName, lat: item.lat, lng: item.lng };
+      syncRouteFinderUIAndSearch();
+    });
+  }
+});
+
+const rfDestInput = document.getElementById("rfDestInput");
+const rfDestResults = document.getElementById("rfDestResults");
+document.getElementById("rfSearchDestBtn").addEventListener("click", () =>
+  searchLocationDropdown(rfDestInput, rfDestResults, (item) => {
+    routeFinderState.destination = { name: item.shortName, lat: item.lat, lng: item.lng };
+    syncRouteFinderUIAndSearch();
+  })
+);
+rfDestInput.addEventListener("keypress", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    searchLocationDropdown(rfDestInput, rfDestResults, (item) => {
+      routeFinderState.destination = { name: item.shortName, lat: item.lat, lng: item.lng };
+      syncRouteFinderUIAndSearch();
+    });
+  }
+});
+
+document.querySelectorAll(".rf-mode-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    routeFinderState.mode = btn.dataset.rfMode;
+    syncRouteFinderUIAndSearch();
+  });
+});
+
+document.querySelectorAll(".rf-layer-btn").forEach((btn) => {
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const key = btn.dataset.rfLayer;
+    routeFinderState.layerKey = key;
+    document.querySelectorAll(".rf-layer-btn").forEach((b) => {
+      b.className = b.dataset.rfLayer === key
+        ? "rf-layer-btn px-3 py-1.5 rounded-full font-semibold bg-indigo-600 text-white shadow-sm transition"
+        : "rf-layer-btn px-3 py-1.5 rounded-full font-medium text-slate-300 hover:text-white transition";
+    });
+    if (rfMap) rfMap.setStyle(getMapStyleForLayer(key));
+  });
+});
+
+document.getElementById("rfGlobeBtn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (rfMap) rfMap.flyTo({ center: [80.7718, 12.0], zoom: 1.55, pitch: 0, bearing: 0, duration: 1800 });
+});
+
+document.getElementById("rfFullscreenBtn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  routeFinderState.isFullscreen = !routeFinderState.isFullscreen;
+  const wrap = document.getElementById("rfMapWrapper");
+  const el = document.getElementById("routeFinderMap");
+  if (routeFinderState.isFullscreen) {
+    wrap.className = "fixed inset-0 z-50 bg-slate-950 flex flex-col";
+    el.className = "flex-1 w-full";
+    document.getElementById("rfFullscreenIcon").textContent = "↙";
+    document.getElementById("rfFullscreenLabel").textContent = "Exit Full Screen";
+  } else {
+    wrap.className = "rounded-xl overflow-hidden border border-slate-800 mb-4 bg-slate-950 relative";
+    el.className = "h-72 sm:h-96 w-full";
+    document.getElementById("rfFullscreenIcon").textContent = "⛶";
+    document.getElementById("rfFullscreenLabel").textContent = "Full Screen";
+  }
+  if (rfMap) setTimeout(() => rfMap.resize(), 100);
+});
 
 // ==========================================
 // Date Range & Departure/Return Times
@@ -1192,7 +1837,7 @@ returnTimeInput.addEventListener("change", (e) => {
 initDefaultDates();
 
 // ==========================================
-// AI FEATURE 1: Area Places Explorer (Categorized + Zero Repeats)
+// AI FEATURE 1: Area Places Explorer
 // ==========================================
 const discoverAiBtn = document.getElementById("discoverAiBtn");
 const loadMorePlacesBtn = document.getElementById("loadMorePlacesBtn");
@@ -1320,7 +1965,7 @@ aiCatTabBtns.forEach((tab) => {
 async function fetchAreaPlaces(isLoadMore = false) {
   const dest = tripState.destination.trim() || (tripState.bucketList[0]?.name) || "";
   if (!dest) {
-    alert("Please enter a Main Destination in Step 1 first (e.g. Hambantota, Ella, Jaffna)!");
+    alert("Please enter a Main Destination in Step 1 first!");
     document.getElementById("destination").focus();
     return;
   }
@@ -1403,7 +2048,7 @@ discoverAiBtn.addEventListener("click", () => fetchAreaPlaces(false));
 loadMorePlacesBtn.addEventListener("click", () => fetchAreaPlaces(true));
 
 // ==========================================
-// Dedicated Section 3 AI Stay Suggestions (Bucket-List Matched + Zero Repeats)
+// Dedicated Section 3 AI Stay Suggestions
 // ==========================================
 const findStaysAiBtn = document.getElementById("findStaysAiBtn");
 
