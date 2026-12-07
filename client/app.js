@@ -1,7 +1,15 @@
-// 👇 OYAGE CARTO API KEY EKA PAHALA QUOTES ATHULATA PASTE KARANNA
-const CARTO_API_KEY = "cb1_5i34_1_ff5136eb4d890c16a8dc146d";
+// 👇 OYAGE MAPBOX PUBLIC TOKEN (pk.ey...) .env / VERCEL ENV EKEN AUTO LOAD WENAWA
+let MAPBOX_ACCESS_TOKEN = "";
+
 const API_BASE = "/api/ai";
 const HOME_STORAGE_KEY = "lankavoyage_saved_home_v1";
+
+function hasValidMapboxToken() {
+  return (
+    typeof MAPBOX_ACCESS_TOKEN === "string" &&
+    MAPBOX_ACCESS_TOKEN.trim().startsWith("pk.")
+  );
+}
 
 // ==========================================
 // Sri Lankan Vehicle Database
@@ -59,6 +67,7 @@ const tripState = {
   vehicleSpecs: null,
   roundTrip: true,
   totalDistanceKm: 0,
+  totalDurationText: "",
   startLocation: null,
   bucketList: [], // [{ name, lat, lng }]
   accommodation: {
@@ -69,23 +78,108 @@ const tripState = {
   }
 };
 
-// AI Area Explorer State (Tracks ALL discovered places to guarantee zero repeats)
-let discoveredPlaces = []; // [{ name, category, reason, lat, lng }]
+// AI Area Explorer State
+let discoveredPlaces = [];
 let activeAiCategory = "All";
 let lastDiscoveredDestination = "";
 
-// AI Stay Finder State (Tracks discovered stays matched to bucketList)
+// AI Stay Finder State
 let discoveredStays = [];
 let lastStayRouteSignature = "";
 
 let mapClickMode = "stop";
+let activeMapLayerKey = "mapbox";
 
-// Initialize Leaflet Map
+// ==========================================
+// Initialize Leaflet Map + 3-Mode Tile Switcher (Mapbox | OSM | Traffic)
+// ==========================================
 const map = L.map("tripMap").setView([7.8731, 80.7718], 7);
-L.tileLayer(`https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=${CARTO_API_KEY}`, {
-  attribution: "&copy; OpenStreetMap &copy; CARTO",
-  maxZoom: 19
-}).addTo(map);
+let currentBaseTileLayer = null;
+
+function createBaseTileLayer(layerKey) {
+  if (layerKey === "osm") {
+    return L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors",
+      maxZoom: 19
+    });
+  }
+
+  if (layerKey === "traffic") {
+    return L.tileLayer("https://mt1.google.com/vt/lyrs=m,traffic&x={x}&y={y}&z={z}", {
+      attribution: "&copy; Google Maps Traffic",
+      maxZoom: 20
+    });
+  }
+
+  // Default: "mapbox" (Uses Mapbox Navigation Night if pk. token is loaded, else CARTO Voyager without invalid key)
+  if (hasValidMapboxToken()) {
+    return L.tileLayer(
+      `https://api.mapbox.com/styles/v1/mapbox/navigation-night-v1/tiles/{z}/{x}/{y}?access_token=${MAPBOX_ACCESS_TOKEN.trim()}`,
+      {
+        attribution: "&copy; Mapbox &copy; OpenStreetMap",
+        tileSize: 512,
+        zoomOffset: -1,
+        maxZoom: 19
+      }
+    );
+  }
+
+  return L.tileLayer("https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png", {
+    attribution: "&copy; OpenStreetMap &copy; CARTO",
+    maxZoom: 19
+  });
+}
+
+function switchMapLayer(layerKey) {
+  activeMapLayerKey = layerKey;
+  if (currentBaseTileLayer) {
+    map.removeLayer(currentBaseTileLayer);
+  }
+  currentBaseTileLayer = createBaseTileLayer(layerKey);
+  currentBaseTileLayer.addTo(map);
+
+  document.querySelectorAll(".map-layer-btn").forEach((btn) => {
+    const isSelected = btn.dataset.layer === layerKey;
+    btn.className = isSelected
+      ? "map-layer-btn px-3 py-1.5 rounded-full font-semibold bg-indigo-600 text-white shadow-sm transition"
+      : "map-layer-btn px-3 py-1.5 rounded-full font-medium text-slate-300 hover:text-white transition";
+  });
+}
+
+// Wire 3-Mode Map Switcher Buttons
+document.querySelectorAll(".map-layer-btn").forEach((btn) => {
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    switchMapLayer(btn.dataset.layer);
+  });
+});
+
+// Load initial map layer and check server config for .env MAPBOX_ACCESS_TOKEN
+switchMapLayer("mapbox");
+
+(async function syncServerMapConfig() {
+  if (hasValidMapboxToken()) {
+    const badge = document.getElementById("searchEngineBadge");
+    if (badge) badge.textContent = "⚡ Mapbox Precision Search";
+    return;
+  }
+  try {
+    const res = await fetch("/api/config");
+    if (res.ok) {
+      const cfg = await res.json();
+      if (cfg.mapboxToken && cfg.mapboxToken.trim().startsWith("pk.")) {
+        MAPBOX_ACCESS_TOKEN = cfg.mapboxToken.trim();
+        const badge = document.getElementById("searchEngineBadge");
+        if (badge) badge.textContent = "⚡ Mapbox Precision Search";
+        if (activeMapLayerKey === "mapbox") {
+          switchMapLayer("mapbox");
+        }
+      }
+    }
+  } catch (e) {
+    // Ignore if running static without /api/config
+  }
+})();
 
 window.addEventListener("resize", () => {
   setTimeout(() => map.invalidateSize(), 200);
@@ -108,6 +202,15 @@ function formatTime12Hour(time24) {
   const ampm = h >= 12 ? "PM" : "AM";
   h = h % 12 || 12;
   return `${h}:${mStr} ${ampm}`;
+}
+
+function formatDurationSeconds(seconds) {
+  if (!seconds || seconds <= 0) return "";
+  const totalMins = Math.round(seconds / 60);
+  const hrs = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  if (hrs === 0) return `~${mins}m`;
+  return mins > 0 ? `~${hrs}h ${mins}m` : `~${hrs}h`;
 }
 
 function getAllRoutePoints() {
@@ -136,12 +239,83 @@ function updateSummary() {
   document.getElementById("sumTransport").textContent = transportText;
 
   document.getElementById("sumPlacesCount").textContent = `${tripState.bucketList.length} Stops`;
-  document.getElementById("sumDistance").textContent = `${tripState.totalDistanceKm} km`;
-  document.getElementById("routeStatus").textContent = `Est. Route: ${tripState.totalDistanceKm} km`;
+
+  const distWithTime = tripState.totalDurationText
+    ? `${tripState.totalDistanceKm} km (${tripState.totalDurationText})`
+    : `${tripState.totalDistanceKm} km`;
+  document.getElementById("sumDistance").textContent = distWithTime;
+  document.getElementById("routeStatus").textContent = tripState.totalDurationText
+    ? `Route: ${tripState.totalDistanceKm} km • ${tripState.totalDurationText}`
+    : `Est. Route: ${tripState.totalDistanceKm} km`;
   document.getElementById("sumStayCost").textContent = `LKR ${Number(tripState.accommodation.priceLKR).toLocaleString()}`;
 
   const mobDist = document.getElementById("mobileBarDistance");
   if (mobDist) mobDist.textContent = `${tripState.totalDistanceKm} km`;
+}
+
+// ==========================================
+// Unified High-Accuracy Sri Lanka Geocoding Search (Mapbox + Nominatim Fallback)
+// ==========================================
+async function geocodeSriLankaPlaces(query) {
+  if (hasValidMapboxToken()) {
+    try {
+      const proximity = tripState.startLocation
+        ? `&proximity=${tripState.startLocation.lng},${tripState.startLocation.lat}`
+        : `&proximity=80.7718,7.8731`;
+      const mbUrl = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json?country=lk&limit=5&types=poi,place,locality,neighborhood,address${proximity}&access_token=${MAPBOX_ACCESS_TOKEN.trim()}`;
+      const res = await fetch(mbUrl);
+      const data = await res.json();
+
+      if (data && Array.isArray(data.features) && data.features.length > 0) {
+        return data.features.map((f) => ({
+          shortName: f.text || f.place_name.split(",")[0],
+          fullName: f.place_name,
+          lat: Number(f.center[1]),
+          lng: Number(f.center[0])
+        }));
+      }
+    } catch (err) {
+      console.warn("Mapbox geocoding fallback to Nominatim:", err);
+    }
+  }
+
+  // Fallback: OpenStreetMap Nominatim
+  const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=lk&limit=5&q=${encodeURIComponent(query)}`;
+  const res = await fetch(nomUrl);
+  const results = await res.json();
+  return (results || []).map((item) => ({
+    shortName: item.display_name.split(",").slice(0, 2).join(", "),
+    fullName: item.display_name,
+    lat: Number(item.lat),
+    lng: Number(item.lon)
+  }));
+}
+
+async function reverseGeocodeSriLanka(lat, lng) {
+  if (hasValidMapboxToken()) {
+    try {
+      const mbUrl = `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?country=lk&limit=1&access_token=${MAPBOX_ACCESS_TOKEN.trim()}`;
+      const res = await fetch(mbUrl);
+      const data = await res.json();
+      if (data && data.features && data.features.length > 0) {
+        return data.features[0].place_name.split(",").slice(0, 2).join(", ");
+      }
+    } catch (e) {
+      console.warn("Mapbox reverse geocode fallback:", e);
+    }
+  }
+
+  const revUrl = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`;
+  const res = await fetch(revUrl);
+  const data = await res.json();
+  if (data && data.address) {
+    const area = data.address.village || data.address.suburb || data.address.town || data.address.city || data.address.county;
+    const district = data.address.state_district || data.address.state;
+    if (area) {
+      return district && area !== district ? `${area}, ${district}` : area;
+    }
+  }
+  return null;
 }
 
 // ==========================================
@@ -262,16 +436,8 @@ useGpsHomeBtn.addEventListener("click", () => {
       let placeName = `My Home (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
 
       try {
-        const revUrl = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`;
-        const res = await fetch(revUrl);
-        const data = await res.json();
-        if (data && data.address) {
-          const area = data.address.village || data.address.suburb || data.address.town || data.address.city || data.address.county;
-          const district = data.address.state_district || data.address.state;
-          if (area) {
-            placeName = district && area !== district ? `${area}, ${district}` : area;
-          }
-        }
+        const resolved = await reverseGeocodeSriLanka(lat, lng);
+        if (resolved) placeName = resolved;
       } catch (err) {
         console.warn("Reverse geocode fallback to GPS coords:", err);
       }
@@ -297,9 +463,7 @@ async function searchLocationDropdown(inputEl, resultsContainerEl, isHomeSave) {
   resultsContainerEl.innerHTML = `<div class="p-2.5 text-xs text-slate-400">Searching Sri Lanka...</div>`;
 
   try {
-    const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=lk&limit=5&q=${encodeURIComponent(query)}`;
-    const res = await fetch(url);
-    const results = await res.json();
+    const results = await geocodeSriLankaPlaces(query);
 
     if (results.length === 0) {
       resultsContainerEl.innerHTML = `<div class="p-2.5 text-xs text-slate-400">No match found. Try a nearby town.</div>`;
@@ -308,16 +472,15 @@ async function searchLocationDropdown(inputEl, resultsContainerEl, isHomeSave) {
 
     resultsContainerEl.innerHTML = "";
     results.forEach((item) => {
-      const shortName = item.display_name.split(",").slice(0, 2).join(", ");
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "w-full text-left px-3 py-2 text-xs hover:bg-slate-900 transition flex flex-col gap-0.5";
       btn.innerHTML = `
-        <span class="font-medium text-white">${shortName}</span>
-        <span class="text-[11px] text-slate-500 truncate">${item.display_name}</span>
+        <span class="font-medium text-white">${item.shortName}</span>
+        <span class="text-[11px] text-slate-500 truncate">${item.fullName}</span>
       `;
       btn.onclick = () => {
-        setStartLocation(shortName, item.lat, item.lon, isHomeSave);
+        setStartLocation(item.shortName, item.lat, item.lng, isHomeSave);
         resultsContainerEl.classList.add("hidden");
         inputEl.value = "";
       };
@@ -563,7 +726,7 @@ transportCards.forEach((card) => {
 });
 
 // ==========================================
-// Map, Routing & Destination Bucket List
+// Map, High-Accuracy Routing (Mapbox + OSRM) & Destination Bucket List
 // ==========================================
 const placeSearchInput = document.getElementById("placeSearchInput");
 const searchPlaceBtn = document.getElementById("searchPlaceBtn");
@@ -593,13 +756,15 @@ async function updateMapAndRoute() {
 
   if (allPoints.length === 0) {
     tripState.totalDistanceKm = 0;
+    tripState.totalDurationText = "";
     updateSummary();
     return;
   }
 
   if (allPoints.length === 1) {
-    map.setView([allPoints[0].lat, allPoints[0].lng], 11);
+    map.setView([allPoints[0].lat, allPoints[0].lng], 12);
     tripState.totalDistanceKm = 0;
+    tripState.totalDurationText = "";
     updateSummary();
     return;
   }
@@ -610,21 +775,48 @@ async function updateMapAndRoute() {
   }
 
   const coordString = waypoints.map(p => `${p.lng},${p.lat}`).join(";");
+  document.getElementById("routeStatus").textContent = "Calculating accurate road route...";
 
-  try {
-    document.getElementById("routeStatus").textContent = "Calculating road route...";
-    const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordString}?overview=full&geometries=geojson`);
-    const data = await res.json();
+  let routeSolved = false;
 
-    if (data.routes && data.routes.length > 0) {
-      const route = data.routes[0];
-      tripState.totalDistanceKm = Number((route.distance / 1000).toFixed(1));
-      const latLngs = route.geometry.coordinates.map(c => [c[1], c[0]]);
-      routeLine = L.polyline(latLngs, { color: "#14b8a6", weight: 4, opacity: 0.85 }).addTo(map);
-      map.fitBounds(routeLine.getBounds(), { padding: [25, 25] });
+  // 1. Try Mapbox Directions API first (Supports up to 25 waypoints with accurate Sri Lankan road times)
+  if (hasValidMapboxToken() && waypoints.length <= 25) {
+    try {
+      const mbDirUrl = `https://api.mapbox.com/directions/v5/mapbox/driving/${coordString}?geometries=geojson&overview=full&access_token=${MAPBOX_ACCESS_TOKEN.trim()}`;
+      const res = await fetch(mbDirUrl);
+      const data = await res.json();
+
+      if (data.routes && data.routes.length > 0) {
+        const route = data.routes[0];
+        tripState.totalDistanceKm = Number((route.distance / 1000).toFixed(1));
+        tripState.totalDurationText = formatDurationSeconds(route.duration);
+        const latLngs = route.geometry.coordinates.map(c => [c[1], c[0]]);
+        routeLine = L.polyline(latLngs, { color: "#14b8a6", weight: 4.5, opacity: 0.9 }).addTo(map);
+        map.fitBounds(routeLine.getBounds(), { padding: [30, 30] });
+        routeSolved = true;
+      }
+    } catch (err) {
+      console.warn("Mapbox directions fallback to OSRM:", err);
     }
-  } catch (err) {
-    console.error("Routing error:", err);
+  }
+
+  // 2. Fallback to OSRM Public Routing
+  if (!routeSolved) {
+    try {
+      const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordString}?overview=full&geometries=geojson`);
+      const data = await res.json();
+
+      if (data.routes && data.routes.length > 0) {
+        const route = data.routes[0];
+        tripState.totalDistanceKm = Number((route.distance / 1000).toFixed(1));
+        tripState.totalDurationText = formatDurationSeconds(route.duration);
+        const latLngs = route.geometry.coordinates.map(c => [c[1], c[0]]);
+        routeLine = L.polyline(latLngs, { color: "#14b8a6", weight: 4, opacity: 0.85 }).addTo(map);
+        map.fitBounds(routeLine.getBounds(), { padding: [25, 25] });
+      }
+    } catch (err) {
+      console.error("Routing error:", err);
+    }
   }
 
   updateSummary();
@@ -703,9 +895,7 @@ async function searchPlaces() {
   searchResultsEl.innerHTML = `<div class="p-3 text-xs text-slate-400">Searching Sri Lanka map...</div>`;
 
   try {
-    const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=lk&limit=5&q=${encodeURIComponent(query)}`;
-    const res = await fetch(url);
-    const results = await res.json();
+    const results = await geocodeSriLankaPlaces(query);
 
     if (results.length === 0) {
       searchResultsEl.innerHTML = `<div class="p-3 text-xs text-slate-400">No exact match found. Try a nearby town or tap on the map!</div>`;
@@ -714,15 +904,14 @@ async function searchPlaces() {
 
     searchResultsEl.innerHTML = "";
     results.forEach(item => {
-      const shortName = item.display_name.split(",").slice(0, 2).join(", ");
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "w-full text-left px-3.5 py-3 sm:py-2.5 text-xs hover:bg-slate-900 active:bg-slate-800 transition flex flex-col gap-0.5";
       btn.innerHTML = `
-        <span class="font-medium text-white">${shortName}</span>
-        <span class="text-[11px] text-slate-500 truncate">${item.display_name}</span>
+        <span class="font-medium text-white">${item.shortName}</span>
+        <span class="text-[11px] text-slate-500 truncate">${item.fullName}</span>
       `;
-      btn.onclick = () => addPlaceToState(shortName, item.lat, item.lon);
+      btn.onclick = () => addPlaceToState(item.shortName, item.lat, item.lng);
       searchResultsEl.appendChild(btn);
     });
   } catch (err) {
@@ -733,6 +922,18 @@ async function searchPlaces() {
 searchPlaceBtn.addEventListener("click", searchPlaces);
 placeSearchInput.addEventListener("keypress", (e) => {
   if (e.key === "Enter") { e.preventDefault(); searchPlaces(); }
+});
+
+// Debounced live autocomplete while typing destination stops
+let placeSearchTimer = null;
+placeSearchInput.addEventListener("input", () => {
+  clearTimeout(placeSearchTimer);
+  const val = placeSearchInput.value.trim();
+  if (val.length < 3) {
+    searchResultsEl.classList.add("hidden");
+    return;
+  }
+  placeSearchTimer = setTimeout(() => searchPlaces(), 400);
 });
 
 map.on("click", (e) => {
